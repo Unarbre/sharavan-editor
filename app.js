@@ -61,7 +61,7 @@ const COND_TYPES = [
   ['aleatoire', 'Hasard'], ['quete_terminee', 'Quête terminée'], ['ressource_absente', 'Ressource absente'],
   ['ressource_seuil', 'Seuil de ressource'], ['affinite', 'Affinité avec un personnage'],
   ['personnage_present', 'Personnage présent / absent'], ['nb_oeuvres', "Nombre d'œuvres d'un art"],
-  ['position_axe', 'Position sur un axe'], ['serie_meme_genre', 'Série d’œuvres du même genre'], ['genre_consomme', 'Œuvres consommées d’un genre'], ['genre_dominant', 'Genre le plus consommé d’un art'], ['genres_inedits', 'Il reste des genres jamais abordés'], ['jour_semaine', 'Jour de la semaine'], ['anciennete', 'Ancienneté de la Sharavan']
+  ['position_axe', 'Position sur un axe'], ['serie_meme_genre', 'Série d’œuvres du même genre'], ['premiere_ouverture', 'Première ouverture de l’application'], ['premiere_oeuvre', 'Première œuvre ajoutée'], ['drapeau', 'Drapeau posé (tutoriel vu…)'], ['genre_consomme', 'Œuvres consommées d’un genre'], ['genre_dominant', 'Genre le plus consommé d’un art'], ['genres_inedits', 'Il reste des genres jamais abordés'], ['jour_semaine', 'Jour de la semaine'], ['anciennete', 'Ancienneté de la Sharavan']
 ];
 const COND = {
   aleatoire: () => [N('chance', 'Chance (%)', { min: 0, max: 100 })],
@@ -73,6 +73,9 @@ const COND = {
   nb_oeuvres: () => [S('art', 'Art', ARTS), N('min', 'Au moins', { min: 0 })],
   position_axe: () => [S('quartier', 'Où', QUARTIERS), S('axe', 'Axe', AXES_OPTS), S('op', 'Opérateur', OPS), N('valeur', 'Valeur (-3 à 3)')],
   serie_meme_genre: () => [S('art', 'Art', [['', 'N’importe quel art'], ...ARTS]), N('nombre', 'Nombre d’œuvres d’affilée du même genre', { min: 2 })],
+  premiere_ouverture: () => [],
+  premiere_oeuvre: () => [S('art', 'Art', [['', 'N’importe quel art'], ...ARTS])],
+  drapeau: () => [T('nom', 'Drapeau (clé)', { raw: true }), B('present', 'Doit être posé (décoché = pas encore posé)')],
   genre_consomme: () => [S('art', 'Art', ARTS), S('genre', 'Genre', (r, c, o) => genreOpts(o.art)), S('op', 'Opérateur', OPS), N('nombre', 'Nombre d’œuvres', { min: 0 })],
   genre_dominant: () => [S('art', 'Art', ARTS), S('genre', 'Genre', (r, c, o) => genreOpts(o.art))],
   genres_inedits: () => [S('art', 'Art', ARTS)],
@@ -84,6 +87,7 @@ const condLabel = o => {
   const t = lbl(COND_TYPES, o.type), art = isArt(o.art) ? ` · ${lbl(ARTS, o.art)}` : '';
   switch (o.type) {
     case 'aleatoire': return `${t} ${o.chance ?? '?'}%`;
+    case 'drapeau': return `Drapeau « ${o.nom || '?'} » ${o.present === false ? 'non posé' : 'posé'}`;
     case 'serie_meme_genre': return `${o.nombre ?? '?'} œuvres d’affilée du même genre${art}`;
     case 'quete_terminee': return `${t} : ${lbl(queteOpts(), o.quete)}`;
     case 'genre_consomme': return `${t}${art} · ${o.genre ? genreLabel(o.art, o.genre) : '?'} ${o.op || ''} ${o.nombre ?? '?'}`;
@@ -99,7 +103,7 @@ const MODE = k => S(k, 'Combinaison', [['tous', 'Toutes les conditions (ET)'], [
 const EFF_TYPES = [
   ['ressource', 'Ressource'], ['voix_axe', 'Voix sur un axe'], ['affinite', 'Affinité'], ['habitant_arrive', 'Arrivée d’un habitant'],
   ['habitant_part', 'Départ d’un habitant'], ['titre', 'Titre (mot / adjectif)'], ['apparence', 'Apparence d’un quartier'],
-  ['recommandation', 'Recommandation d’œuvre'], ['lance_quete', 'Lance une quête']
+  ['recommandation', 'Recommandation d’œuvre'], ['drapeau', 'Pose un drapeau (tutoriel vu…)'], ['lance_quete', 'Lance une quête']
 ];
 const EFF = {
   ressource: () => [S('ressource', 'Ressource', RESSOURCES), N('delta', 'Variation (+/-)')],
@@ -109,11 +113,12 @@ const EFF = {
   habitant_part: () => [S('personnage', 'Personnage', persOpts)],
   titre: () => [S('partie', 'Partie', [['mot', 'mot'], ['adjectif', 'adjectif']]), T('valeur', 'Valeur')],
   apparence: () => [S('quartier', 'Quartier', QUARTIERS), T('valeur', 'Apparence (description)')],
+  drapeau: () => [T('nom', 'Drapeau (clé)', { raw: true })],
   recommandation: () => [T('valeur', 'Œuvre')],
   lance_quete: () => [S('quete', 'Quête', queteOpts)]
 };
 const effFields = o => [S('type', 'Type', EFF_TYPES, { reset: true }), N('chance', 'Chance (%) — vide = toujours', { min: 0, max: 100, keep: ['chance'] }), ...(EFF[o.type] || (() => []))()];
-const effLabel = o => lbl(EFF_TYPES, o.type) + (o.chance != null ? ` (${o.chance}%)` : '');
+const effLabel = o => (o.type === 'drapeau' ? `Drapeau « ${o.nom || '?'} »` : lbl(EFF_TYPES, o.type)) + (o.chance != null ? ` (${o.chance}%)` : '');
 const EFFETS = (k, label) => L(k, label, effFields, { itemLabel: effLabel, make: () => ({ type: 'ressource' }) });
 
 const VERS = S('vers', 'Étape suivante', (r) => etapeOpts(r));
@@ -158,6 +163,16 @@ const DNODE = k => ({
 const DIALOGUE = (k, label) => L(k, label, o => [S('type', 'Qui parle', DNODE_TYPES, { reset: true }), ...((DNODE(k)[o.type]) || (() => []))()],
   { itemLabel: (o, arr) => `${o.id} · ${o.type === 'perso' ? (o.texte || '(vide)').slice(0, 22) : lbl(DNODE_TYPES, o.type)}${flowTag(o, arr)}`, make: () => ({ type: 'perso' }), auto: 'r' });
 
+const SCENE_USAGES = [['presentation', 'Présentation (la muse est choisie)'], ['accueil', 'Accueil du joueur dans le monde'], ['tutoriel', 'Tutoriel'], ['explication', 'Explication'], ['conseil', 'Conseil / réaction'], ['autre', 'Autre']];
+const SCENES = L('scenes', 'Scènes de la muse', () => [
+  T('nom', 'Titre de la scène'),
+  S('usage', 'Usage', SCENE_USAGES),
+  B('uneFois', 'Une seule fois'),
+  MODE('conditionsMode'),
+  CONDITIONS('conditions', 'Conditions de déclenchement'),
+  DIALOGUE('dialogue', 'Dialogue'),
+  { t: 'play', local: 'dialogue', label: '▶ Jouer cette scène' }
+], { itemLabel: o => `${lbl(SCENE_USAGES, o.usage)} · ${o.nom || '(sans titre)'}`, make: () => ({}) });
 const PERSONNAGE = [
   T('nom', 'Nom'),
   S('quartier', 'Quartier / affiliation', [['', '—'], ['terres-libres', 'Terres libres (sans affiliation)'], ...ARTS]),
@@ -180,7 +195,9 @@ const PERSONNAGE = [
     CONDITIONS('depart', 'Conditions de départ'),
     DIALOGUE('dialogueDepart', 'Dialogue de départ'),
     { t: 'play', which: 'dialogueDepart', label: '▶ Jouer le départ' }
-  ].map(f => ({ ...f, show: o => o.quartier !== 'terres-libres' })),
+  ].map(f => ({ ...f, show: o => o.quartier !== 'terres-libres' && !o.muse })),
+  // Muses : toujours présentes ; leurs scènes mettent en scène l'accueil, les tutoriels, les explications
+  ...[H('Scènes (accueil, tutoriels…)'), SCENES].map(f => ({ ...f, show: o => !!o.muse })),
   // Terres libres : on les rencontre, ils n'arrivent ni ne partent
   ...[
     H('Rencontre (terres libres)'),
@@ -224,7 +241,7 @@ const QUETE = [
   { t: 'play', which: 'quete', label: '▶ Jouer la quête' }
 ];
 const KINDS = {
-  personnages: { title: 'Personnages', one: 'personnage', fields: PERSONNAGE, name: o => o.nom, sub: o => [o.maire && 'maire', o.unique && 'unique', o.quartier].filter(Boolean).join(' · ') },
+  personnages: { title: 'Personnages', one: 'personnage', fields: PERSONNAGE, name: o => o.nom, sub: o => [o.muse && 'muse ' + lbl(MUSES, o.muse), o.maire && 'maire', o.unique && 'unique', o.quartier].filter(Boolean).join(' · ') },
   quetes: { title: 'Quêtes', one: 'quête', fields: QUETE, name: o => o.titre, sub: o => [lbl(persOpts(), o.donneur) !== '?' && o.donneur ? lbl(persOpts(), o.donneur) : '', o.repetition].filter(Boolean).join(' · ') }
 };
 
@@ -425,7 +442,7 @@ function hintOf(d, ctx) {
 function renderField(d, obj, root, rerender, ctx = {}) {
   const change = () => draft();
   switch (d.t) {
-    case 'play': return el('button', { className: 'btn', textContent: d.label, onclick: () => d.which === 'quete' ? playQuest() : play(d.which) });
+    case 'play': return el('button', { className: 'btn', textContent: d.label, onclick: () => d.local ? play(null, obj[d.local]) : d.which === 'quete' ? playQuest() : play(d.which) });
     case 'image': return imageField(d, obj);
     case 'note': return el('p', { className: 'mut', textContent: d.text(obj) });
     case 'head': return el('h3', { className: 'sub', textContent: d.label });
@@ -604,8 +621,8 @@ function say(text, fmt, onDone = () => { }) {
 const pick = arr => { const t = arr.reduce((s, b) => s + (b.chance ?? 1), 0); let r = Math.random() * t; for (const b of arr) { r -= b.chance ?? 1; if (r <= 0) return b; } return arr[arr.length - 1]; };
 const effNote = e => (e || []).length ? 'Effets : ' + e.map(effLabel).join(', ') : '';
 
-async function play(key) {
-  const { obj } = state.edit, nodes = obj[key] || [];
+async function play(key, nodesArg) {
+  const { obj } = state.edit, nodes = nodesArg || obj[key] || [];
   if (!nodes.length) return toast('Ce dialogue est vide.', true);
   const selfId = state.edit.id || '_self', selfName = obj.nom || 'Personnage';
   const ids = [...new Set(nodes.map(n => n.qui).filter(Boolean))];
@@ -707,8 +724,19 @@ function renderList() {
       list.append(el('button', { className: 'card', onclick: () => open(kind, id) }, K.name(e.obj) || '(sans nom)', el('small', { textContent: id + ' · ' + K.sub(e.obj) }))));
   }
   fill();
+  const absentes = kind === 'personnages' && state.lang === src() ? MUSES.filter(([k]) => !Object.values(state.data.personnages).some(p => p.obj.muse === k)) : [];
+  if (absentes.length) m.insertBefore(el('button', { className: 'btn', textContent: `Créer les muses manquantes (${absentes.length})`, onclick: () => createMuses(absentes) }), list);
   if (state.lang !== src()) m.append(el('p', { className: 'mut', textContent: `Langue d’édition : ${state.lang.toUpperCase()}. Ouvre un élément pour traduire ses textes (la structure n’est modifiable qu’en ${src().toUpperCase()}).` }));
   document.body.append(el('button', { className: 'fab', textContent: '+', onclick: () => state.lang !== src() ? toast(`Création uniquement en ${src().toUpperCase()}.`, true) : open(kind, null) }));
+}
+async function createMuses(list) {
+  if (!confirm(`Créer ${list.length} fiche(s) de muse (nom seulement, à compléter) ?`)) return;
+  for (const [key, nom] of list) {
+    state.edit = { kind: 'personnages', id: null, obj: { nom, muse: key, unique: true }, lang: src(), pending: null };
+    await save();
+    if (state.edit) { state.edit = null; break; } // erreur : save() a gardé l'édition ouverte
+  }
+  state.edit = null; render();
 }
 async function open(kind, id) {
   const lang = state.lang, K = KINDS[kind];
