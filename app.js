@@ -500,34 +500,35 @@ function rich(text) {
   }
   add(text.slice(last)); return root;
 }
-function panel(cast, activeKey, who, text, buttons, note, fmt = {}) {
-  const P = $('#player');
+function panel(cast, activeKey, who, text, buttons, note, fmt = {}, gate = false) {
+  const P = $('#player'), btns = el('div', { className: 'btns' }, buttons);
+  btns.hidden = gate; // les propositions du joueur n'apparaissent qu'une fois le texte entièrement affiché
   const nm = el('input', { className: 'pn', value: playerName(), oninput: e => localStorage.setItem('playerName', e.target.value) });
   P.replaceChildren(
     el('div', { className: 'ph' }, ...(fmt.didascalie ? [el('b')] : [...cast.map(c => el('span', { className: 'cs' + (c.key === activeKey ? ' on' : '') }, portrait(c.url, 'sm'))), el('b', { textContent: who || '' })]), el('button', { className: 'mini', textContent: '✕', onclick: closePlayer })),
-    say(text, fmt),
+    say(text, fmt, () => (btns.hidden = false)),
     ...(note ? [el('small', { className: 'mut', textContent: note })] : []),
-    el('div', { className: 'btns' }, buttons),
+    btns,
     el('label', { className: 'pnl' }, 'Nom du joueur (test) ', nm));
   P.onclick = e => { if (!e.target.closest('button,input')) state.skip && state.skip(); };
   P.hidden = false; document.body.classList.add('playing');
 }
-function say(text, fmt) {
+function say(text, fmt, onDone = () => { }) {
   const p = el('p', { className: 'say' + (fmt.effet ? ' fx-' + fmt.effet : '') + (fmt.didascalie ? ' didasc' : '') });
   p.style.setProperty('--amp', ({ 1: '2px', 2: '4px', 3: '8px' })[fmt.intensite] || '4px');
   p.append(text ? rich(text) : document.createTextNode('…'));
   // affichage progressif : les effets ne se déclenchent qu'à la pose de chaque lettre
   const chars = [...p.querySelectorAll('.ch')], ms = { lent: 90, rapide: 18, instantane: 0 }[fmt.affichage] ?? 45;
   clearTimeout(state.tt); let i = 0;
-  const skip = () => { clearTimeout(state.tt); while (i < chars.length) chars[i++].classList.add('on'); };
+  const skip = () => { clearTimeout(state.tt); while (i < chars.length) chars[i++].classList.add('on'); onDone(); };
   const step = () => {
-    if (i >= chars.length) return;
+    if (i >= chars.length) return onDone();
     const c = chars[i++]; c.classList.add('on');
     const pause = /[.!?…]/.test(c.textContent) ? 6 : /[,;:]/.test(c.textContent) ? 3 : /\s/.test(c.textContent) ? .3 : 1;
     state.tt = setTimeout(step, ms * pause);
   };
   state.skip = skip;
-  if (!ms) skip(); else step();
+  if (!ms || !chars.length) skip(); else step();
   return p;
 }
 const pick = arr => { const t = arr.reduce((s, b) => s + (b.chance ?? 1), 0); let r = Math.random() * t; for (const b of arr) { r -= b.chance ?? 1; if (r <= 0) return b; } return arr[arr.length - 1]; };
@@ -545,7 +546,7 @@ async function play(key) {
   const go = (n, depth) => {
     if (!n || depth > 60) return end();
     if (n.type === 'hasard') { const b = (n.branches || []).length ? pick(n.branches) : null; return go(b && byId(b.vers), depth + 1); }
-    if (n.type === 'joueur') return panel(cast, null, playerName(), 'Que réponds-tu ?', (n.choix || []).map(c => el('button', { className: 'btn', textContent: fill(c.label, vars()) || '…', onclick: () => go(byId(c.vers), depth + 1) })), '');
+    if (n.type === 'joueur') return panel(cast, null, playerName(), 'Que réponds-tu ?', (n.choix || []).map(c => el('button', { className: 'btn', textContent: fill(c.label, vars()) || '…', onclick: () => go(byId(c.vers), depth + 1) })), '', { affichage: 'instantane' }, true);
     const lines = [n.texte, ...(n.variantes || []).map(v => v.texte)].filter(x => x != null);
     const nx = byId(n.vers), k = n.qui || 'self', who = k === 'self' ? selfName : persName(k);
     panel(cast, k, who, fill(lines[Math.floor(Math.random() * lines.length)], vars()), [el('button', { className: 'btn pri', textContent: nx ? 'Suivant ›' : 'Fin', onclick: () => go(nx, depth + 1) })], effNote(n.effets), n);
@@ -572,7 +573,7 @@ async function playQuest() {
     const text = fill(n.texte, v), nx = byId(n.vers);
     const next = (label = 'Suivant ›') => [el('button', { className: 'btn pri', textContent: nx ? label : 'Fin', onclick: () => go(nx, depth + 1) })];
     switch (n.type) {
-      case 'choix': return panel(cast, pid, who, text, (n.choix || []).map(c => el('button', { className: 'btn', textContent: fill(c.label, v) || '…', onclick: () => go(byId(c.vers), depth + 1) })), (n.effets || []).length ? effNote(n.effets) : '', n);
+      case 'choix': return panel(cast, pid, who, text, (n.choix || []).map(c => el('button', { className: 'btn', textContent: fill(c.label, v) || '…', onclick: () => go(byId(c.vers), depth + 1) })), (n.effets || []).length ? effNote(n.effets) : '', n, true);
       case 'aleatoire': { const b = (n.branches || []).length ? pick(n.branches) : null; return go(b && byId(b.vers), depth + 1); }
       case 'attente': return panel(cast, null, '', `⏳ ${n.jours ?? '?'} jour(s) plus tard…`, next());
       case 'scrutin': {
