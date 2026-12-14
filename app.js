@@ -85,6 +85,7 @@ const STEP_TYPES = [['texte', 'Texte'], ['choix', 'Choix'], ['aleatoire', 'Branc
 const FX = [['', 'Aucun'], ['secousse', 'Secousse'], ['cri', 'Cri (grand, appuyé)'], ['murmure', 'Murmure (petit, pâle)'], ['fondu', 'Apparition lente']];
 const TAGS = [['b', 'gras'], ['i', 'italique'], ['shake', 'secoué'], ['big', 'grand'], ['small', 'petit'], ['glow', 'lueur']];
 const BULLE = [
+  S('affichage', 'Affichage du texte', [['', 'Narration moyenne (défaut)'], ['lent', 'Narration lente'], ['rapide', 'Narration rapide'], ['instantane', 'Instantané']]),
   S('effet', 'Effet de la bulle', FX),
   N('intensite', 'Intensité de la secousse (1 à 3)', { min: 1, max: 3, show: o => o.effet === 'secousse' }),
   B('didascalie', 'Didascalie (pas de cadre de personnage)')
@@ -485,12 +486,12 @@ async function pidImg(pid) {
   if (state.edit.kind === 'personnages' && pid === state.edit.id) return imgUrl(state.edit.obj);
   const e = state.data.personnages[pid]; return e ? imgUrl(e.obj) : null;
 }
-function closePlayer() { $('#player').hidden = true; document.body.classList.remove('playing'); }
+function closePlayer() { clearTimeout(state.tt); $('#player').hidden = true; document.body.classList.remove('playing'); }
 // cast : [{key, name, url}] ; panel dessine tous les portraits, le locuteur actif est en pleine lumière
 function rich(text) {
   const root = document.createDocumentFragment(), stack = [root], tags = [];
   const re = /\[(\/?)(b|i|shake|big|small|glow)\]/g; let last = 0, m;
-  const add = t => t && stack[stack.length - 1].append(document.createTextNode(t));
+  const add = t => { for (const c of t) stack[stack.length - 1].append(el('span', { className: 'ch', textContent: c })); };
   while ((m = re.exec(text))) {
     add(text.slice(last, m.index)); last = re.lastIndex;
     if (!m[1]) { const sp = el('span', { className: 't-' + m[2] }); stack[stack.length - 1].append(sp); stack.push(sp); tags.push(m[2]); }
@@ -508,12 +509,26 @@ function panel(cast, activeKey, who, text, buttons, note, fmt = {}) {
     ...(note ? [el('small', { className: 'mut', textContent: note })] : []),
     el('div', { className: 'btns' }, buttons),
     el('label', { className: 'pnl' }, 'Nom du joueur (test) ', nm));
+  P.onclick = e => { if (!e.target.closest('button,input')) state.skip && state.skip(); };
   P.hidden = false; document.body.classList.add('playing');
 }
 function say(text, fmt) {
   const p = el('p', { className: 'say' + (fmt.effet ? ' fx-' + fmt.effet : '') + (fmt.didascalie ? ' didasc' : '') });
   p.style.setProperty('--amp', ({ 1: '2px', 2: '4px', 3: '8px' })[fmt.intensite] || '4px');
-  p.append(text ? rich(text) : document.createTextNode('…')); return p;
+  p.append(text ? rich(text) : document.createTextNode('…'));
+  // affichage progressif : les effets ne se déclenchent qu'à la pose de chaque lettre
+  const chars = [...p.querySelectorAll('.ch')], ms = { lent: 90, rapide: 18, instantane: 0 }[fmt.affichage] ?? 45;
+  clearTimeout(state.tt); let i = 0;
+  const skip = () => { clearTimeout(state.tt); while (i < chars.length) chars[i++].classList.add('on'); };
+  const step = () => {
+    if (i >= chars.length) return;
+    const c = chars[i++]; c.classList.add('on');
+    const pause = /[.!?…]/.test(c.textContent) ? 6 : /[,;:]/.test(c.textContent) ? 3 : /\s/.test(c.textContent) ? .3 : 1;
+    state.tt = setTimeout(step, ms * pause);
+  };
+  state.skip = skip;
+  if (!ms) skip(); else step();
+  return p;
 }
 const pick = arr => { const t = arr.reduce((s, b) => s + (b.chance ?? 1), 0); let r = Math.random() * t; for (const b of arr) { r -= b.chance ?? 1; if (r <= 0) return b; } return arr[arr.length - 1]; };
 const effNote = e => (e || []).length ? 'Effets : ' + e.map(effLabel).join(', ') : '';
