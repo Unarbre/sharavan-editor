@@ -99,6 +99,17 @@ const STEP = {
 };
 const stepFields = o => [S('type', 'Type d’écran', STEP_TYPES, { reset: true }), ...(STEP[o.type] || (() => []))()];
 
+const dOpts = arr => [['', 'fin du dialogue'], ...(arr || []).map(n => [n.id, `${n.id} · ${(n.texte || n.type || '').slice(0, 24)}`])];
+const DVERS = k => S('vers', 'Suite', (r, ctx) => dOpts(ctx[k]));
+const DNODE_TYPES = [['perso', 'Réplique du personnage'], ['joueur', 'Choix du joueur'], ['hasard', 'Réaction au hasard (ses choix)']];
+const DNODE = k => ({
+  perso: () => [A('texte', 'Réplique'), L('variantes', 'Variantes (une tirée au hasard)', () => [A('texte', 'Variante')], { itemLabel: v => (v.texte || '(vide)').slice(0, 30), make: () => ({ texte: '' }) }), EFFETS('effets', 'Effets'), DVERS(k)],
+  joueur: () => [L('choix', 'Réponses du joueur (2 à 4)', () => [T('label', 'Réponse'), DVERS(k), EFFETS('effets', 'Effets')], { itemLabel: c => c.label || '(réponse)', make: () => ({ label: '' }), max: 4 })],
+  hasard: () => [L('branches', 'Réactions possibles du personnage', () => [N('chance', 'Poids / chance (%)', { min: 0, max: 100 }), DVERS(k)], { itemLabel: b => `${b.chance ?? '?'}% → ${b.vers || 'fin'}`, make: () => ({}) })]
+});
+const DIALOGUE = (k, label) => L(k, label, o => [S('type', 'Qui parle', DNODE_TYPES, { reset: true }), ...((DNODE(k)[o.type]) || (() => []))()],
+  { itemLabel: o => `${o.id} · ${o.type === 'perso' ? (o.texte || '(vide)').slice(0, 22) : lbl(DNODE_TYPES, o.type)}`, make: () => ({ type: 'perso' }), auto: 'r' });
+
 const PERSONNAGE = [
   T('nom', 'Nom'),
   S('quartier', 'Quartier', [['', '—'], ...ARTS]),
@@ -106,13 +117,18 @@ const PERSONNAGE = [
   B('maire', 'Maire du quartier'),
   B('porteVoix', 'Porte-voix'),
   A('description', 'Description'),
+  { t: 'image', k: 'image', label: 'Image' },
   PENCH,
   H('Apparition'),
   MODE('apparitionMode'),
   CONDITIONS('apparition', 'Conditions d’apparition'),
+  DIALOGUE('dialogueArrivee', 'Dialogue d’arrivée'),
+  { t: 'play', which: 'dialogueArrivee', label: '▶ Jouer l’arrivée' },
   H('Départ'),
   MODE('departMode'),
-  CONDITIONS('depart', 'Conditions de départ')
+  CONDITIONS('depart', 'Conditions de départ'),
+  DIALOGUE('dialogueDepart', 'Dialogue de départ'),
+  { t: 'play', which: 'dialogueDepart', label: '▶ Jouer le départ' }
 ];
 const QUETE = [
   T('titre', 'Titre'),
@@ -169,6 +185,15 @@ function backend() {
       const r = await call(path, { method: 'PUT', body: JSON.stringify({ message: msg, content: b64(JSON.stringify(obj, null, 2) + '\n'), sha, branch: br }) });
       return r.content.sha;
     },
+    async putBin(path, dataUrl, msg) {
+      const prev = await call(path);
+      await call(path, { method: 'PUT', body: JSON.stringify({ message: msg, content: dataUrl.split(',')[1], sha: prev && prev.sha, branch: br }) });
+    },
+    async blobUrl(path) {
+      const r = await fetch(base + path + `?ref=${br}`, { headers: { ...hdr, Accept: 'application/vnd.github.raw' } });
+      if (!r.ok) return null;
+      return URL.createObjectURL(await r.blob());
+    },
     async del(path, sha, msg) { await call(path, { method: 'DELETE', body: JSON.stringify({ message: msg, sha, branch: br }) }); }
   };
 }
@@ -177,11 +202,13 @@ const localBackend = {
   async list(dir) { return Object.keys(localStorage).filter(k => k.startsWith(`L:${dir}/`)).map(k => ({ name: k.slice(dir.length + 3), sha: 'x' })); },
   async get(path) { const v = localStorage.getItem('L:' + path); return v && { obj: JSON.parse(v), sha: 'x' }; },
   async put(path, obj) { localStorage.setItem('L:' + path, JSON.stringify(obj)); return 'x'; },
+  async putBin(path, dataUrl) { localStorage.setItem('L:' + path, dataUrl); },
+  async blobUrl(path) { return localStorage.getItem('L:' + path); },
   async del(path) { localStorage.removeItem('L:' + path); }
 };
 
 // ───────────── État ─────────────
-const state = { tab: 'personnages', data: { personnages: {}, quetes: {} }, edit: null, q: '' };
+const state = { imgCache: {}, tab: 'personnages', data: { personnages: {}, quetes: {} }, edit: null, q: '' };
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -223,17 +250,19 @@ async function loadAll() {
 // ───────────── Rendu des formulaires ─────────────
 function draft() { if (state.edit) localStorage.setItem(`draft:${state.edit.kind}:${state.edit.id || '_new'}`, JSON.stringify(state.edit.obj)); }
 
-function renderFields(fields, obj, root, rerender) {
+function renderFields(fields, obj, root, rerender, ctx = {}) {
   const f = el('div');
   for (const d of fields) {
     if (d.show && !d.show(obj)) continue;
-    f.append(renderField(d, obj, root, rerender));
+    f.append(renderField(d, obj, root, rerender, ctx));
   }
   return f;
 }
-function renderField(d, obj, root, rerender) {
+function renderField(d, obj, root, rerender, ctx = {}) {
   const change = () => draft();
   switch (d.t) {
+    case 'play': return el('button', { className: 'btn', textContent: d.label, onclick: () => play(d.which) });
+    case 'image': return imageField(d, obj);
     case 'head': return el('h3', { className: 'sub', textContent: d.label });
     case 'text': case 'num': {
       const i = el('input', { type: d.t === 'num' ? 'number' : 'text', value: obj[d.k] ?? '' });
@@ -253,7 +282,7 @@ function renderField(d, obj, root, rerender) {
       return el('label', { className: 'chk' }, i, d.label);
     }
     case 'select': {
-      const opts = typeof d.opts === 'function' ? d.opts(root) : d.opts;
+      const opts = typeof d.opts === 'function' ? d.opts(root, ctx) : d.opts;
       const s = el('select');
       if (!opts.some(o => o[0] === (obj[d.k] ?? ''))) s.append(el('option', { value: '', textContent: '—' }));
       opts.forEach(([v, l]) => s.append(el('option', { value: v, textContent: l, selected: v === (obj[d.k] ?? '') })));
@@ -286,7 +315,7 @@ function renderField(d, obj, root, rerender) {
         const mv = (n) => el('button', { className: 'mini', textContent: n < 0 ? '↑' : '↓', onclick: e => { e.preventDefault(); const j = i + n; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; change(); rerender(); } });
         const rm = el('button', { className: 'mini del', textContent: '✕', onclick: e => { e.preventDefault(); if (confirm('Supprimer cet élément ?')) { arr.splice(i, 1); change(); rerender(); } } });
         det.append(el('summary', {}, el('span', { textContent: d.itemLabel ? d.itemLabel(it) : (it.type || '…') }), mv(-1), mv(1), rm));
-        det.append(renderFields(d.fields(it), it, root, rerender));
+        det.append(renderFields(d.fields(it), it, root, rerender, { ...ctx, [d.k]: arr }));
         if (state.open && state.open.has(det.dataset.k = `${d.k}:${it.id || i}`)) det.open = true;
         det.ontoggle = () => { state.open = state.open || new Set(); det.open ? state.open.add(det.dataset.k) : state.open.delete(det.dataset.k); };
         box.append(det);
@@ -302,6 +331,85 @@ function renderField(d, obj, root, rerender) {
     }
   }
 }
+// ───────────── Image du personnage ─────────────
+async function imgUrl(obj) {
+  if (state.edit && state.edit.pending) return state.edit.pending.dataUrl;
+  if (!obj.image) return null;
+  if (!(obj.image in state.imgCache)) { try { state.imgCache[obj.image] = await backend().blobUrl(obj.image); } catch { state.imgCache[obj.image] = null; } }
+  return state.imgCache[obj.image];
+}
+function portrait(url, cls = '') {
+  return url ? el('img', { className: 'portrait ' + cls, src: url }) : el('div', { className: 'portrait shadow ' + cls, textContent: '?' });
+}
+function processImage(file) {
+  return new Promise((res, rej) => {
+    const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[file.type];
+    if (!ext) return rej(new Error('Format non supporté (png, jpg, webp, gif).'));
+    const fr = new FileReader();
+    fr.onload = () => {
+      if (file.size < 1.5e6) return res({ dataUrl: fr.result, ext });
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, 1024 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+        c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        const png = ext === 'png';
+        res({ dataUrl: c.toDataURL(png ? 'image/png' : 'image/jpeg', .9), ext: png ? 'png' : 'jpg' });
+      };
+      im.onerror = () => rej(new Error('Image illisible.'));
+      im.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+function imageField(d, obj) {
+  const box = el('div', { className: 'drop' });
+  const prev = el('div', { className: 'prev' });
+  const paint = async () => { prev.replaceChildren(portrait(await imgUrl(obj))); };
+  const take = async f => {
+    if (!f) return;
+    try { state.edit.pending = await processImage(f); draft(); paint(); toast('Image prête (enregistre pour l’envoyer)'); } catch (e) { toast(e.message, true); }
+  };
+  const inp = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => take(inp.files[0]) });
+  box.ondragover = e => { e.preventDefault(); box.classList.add('over'); };
+  box.ondragleave = () => box.classList.remove('over');
+  box.ondrop = e => { e.preventDefault(); box.classList.remove('over'); take(e.dataTransfer.files[0]); };
+  box.append(prev, el('div', {}, el('div', { textContent: 'Glisse une image ici, ou' }),
+    el('div', { className: 'row' }, el('button', { className: 'btn', textContent: 'Choisir un fichier', onclick: () => inp.click() }),
+      el('button', { className: 'btn del', textContent: 'Retirer', onclick: () => { state.edit.pending = null; delete obj.image; paint(); } })), inp));
+  paint();
+  return el('div', {}, el('h3', { className: 'sub', textContent: d.label }), box);
+}
+
+// ───────────── Lecteur de dialogue ─────────────
+function closePlayer() { $('#player').hidden = true; document.body.classList.remove('playing'); }
+async function play(key) {
+  const { obj } = state.edit, nodes = obj[key] || [], P = $('#player');
+  if (!nodes.length) return toast('Ce dialogue est vide.', true);
+  const url = await imgUrl(obj), name = obj.nom || 'Personnage';
+  const byId = id => nodes.find(n => n.id === id);
+  const pick = arr => { const t = arr.reduce((s, b) => s + (b.chance ?? 1), 0); let r = Math.random() * t; for (const b of arr) { r -= b.chance ?? 1; if (r <= 0) return b; } return arr[arr.length - 1]; };
+  const show = (who, text, buttons, note) => {
+    P.replaceChildren(el('div', { className: 'ph' }, portrait(url, 'sm'), el('b', { textContent: who }), el('button', { className: 'mini', textContent: '✕', onclick: closePlayer })),
+      el('p', { className: 'say', textContent: text || '…' }), ...(note ? [el('small', { className: 'mut', textContent: note })] : []), el('div', { className: 'btns' }, buttons));
+    P.hidden = false; document.body.classList.add('playing');
+  };
+  const end = () => show('', '— fin du dialogue —', [el('button', { className: 'btn', textContent: '↺ Rejouer', onclick: () => go(nodes[0], 0) })]);
+  const go = (n, depth) => {
+    if (!n || depth > 60) return end();
+    if (n.type === 'hasard') { const b = (n.branches || []).length ? pick(n.branches) : null; return go(b && byId(b.vers), depth + 1); }
+    const note = (n.effets || []).length ? 'Effets : ' + n.effets.map(effLabel).join(', ') : '';
+    if (n.type === 'joueur') {
+      return show('Toi', 'Que réponds-tu ?', (n.choix || []).map(c => el('button', { className: 'btn', textContent: c.label || '…', onclick: () => go(byId(c.vers), depth + 1) })));
+    }
+    const lines = [n.texte, ...(n.variantes || []).map(v => v.texte)].filter(x => x != null);
+    const t = lines[Math.floor(Math.random() * lines.length)];
+    const nx = byId(n.vers);
+    show(name, t, [el('button', { className: 'btn pri', textContent: nx ? 'Suivant ›' : 'Fin', onclick: () => go(nx, depth + 1) })], note);
+  };
+  go(nodes[0], 0);
+}
+
 // ───────────── Vues ─────────────
 function renderTabs() {
   const t = $('#tabs'); t.replaceChildren();
@@ -312,6 +420,7 @@ function render() {
   renderTabs();
   const m = $('#main'), bar = $('#bar'); m.replaceChildren(); bar.hidden = true; bar.replaceChildren();
   document.querySelectorAll('.fab').forEach(x => x.remove());
+  closePlayer();
   if (state.edit) return renderEdit();
   if (state.tab === 'reglages') return renderSettings();
   if (state.tab === 'manques') return renderMissing();
@@ -366,6 +475,14 @@ async function save() {
     const base = id; let n = 2; while (state.data[kind][id]) id = `${base}-${n++}`;
   }
   obj.id = id;
+  try {
+    const pend = state.edit.pending;
+    if (pend) {
+      const ip = `images/${id}.${pend.ext}`;
+      await backend().putBin(ip, pend.dataUrl, `image : ${id}`);
+      obj.image = ip; delete state.imgCache[ip]; state.edit.pending = null;
+    }
+  } catch (e) { return toast(e.message, true); }
   const path = `${kind}/${id}.json`, prev = state.data[kind][id];
   try {
     const sha = await backend().put(path, obj, prev && prev.sha, `${prev ? 'maj' : 'ajout'} ${K.one} : ${id}`);
