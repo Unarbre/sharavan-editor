@@ -45,3 +45,6 @@ details.item>summary span{flex:1;overflow:hidden;text-overflow:ellipsis;white-sp
 .btns{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 body.playing{padding-bottom:50vh}
 .mut{color:var(--mut)}
+.top{display:flex;align-items:center;gap:8px}.top h1{flex:1}.top select{width:auto;margin:0}.hint{display:block;color:var(--acc);margin-top:2px;white-space:pre-wrap}
+.cs{opacity:.35;display:inline-block}.cs.on{opacity:1;outline:2px solid var(--acc);border-radius:10px}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.pnl{font-size:12px;margin-top:10px}.pn{width:140px;display:inline-block;padding:4px}
+#player .say,#player small{white-space:pre-wrap}

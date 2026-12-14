@@ -82,9 +82,11 @@ const EFFETS = (k, label) => L(k, label, effFields, { itemLabel: effLabel, make:
 
 const VERS = S('vers', 'Étape suivante', (r) => etapeOpts(r));
 const STEP_TYPES = [['texte', 'Texte'], ['choix', 'Choix'], ['aleatoire', 'Branches au hasard'], ['scrutin', 'Scrutin (vote)'], ['attente', 'Attente'], ['fin', 'Fin']];
+const questSpeakers = r => [['', 'Narrateur'], ['joueur', 'Le joueur'], ['donneur', 'Donneur de la quête'], ...(r.distribution || []).filter(x => x.cle).map(x => [x.cle, `${x.cle}${x.personnage ? ' (' + lbl(persOpts(), x.personnage) + ')' : ''}`])];
+const QUI = S('qui', 'Qui parle', r => questSpeakers(r));
 const STEP = {
-  texte: () => [A('texte', 'Texte'), VERS, EFFETS('effets', 'Effets')],
-  choix: () => [A('texte', 'Texte'), L('choix', 'Choix (2 à 4)', () => [T('label', 'Libellé du choix'), VERS, EFFETS('effets', 'Effets du choix')], { itemLabel: c => c.label || '(choix)', make: () => ({ label: '' }), max: 4 })],
+  texte: () => [QUI, A('texte', 'Texte'), VERS, EFFETS('effets', 'Effets')],
+  choix: () => [QUI, A('texte', 'Texte'), L('choix', 'Choix (2 à 4)', () => [T('label', 'Libellé du choix', { chips: true }), VERS, EFFETS('effets', 'Effets du choix')], { itemLabel: c => c.label || '(choix)', make: () => ({ label: '' }), max: 4 })],
   aleatoire: () => [L('branches', 'Branches', () => [N('chance', 'Poids / chance (%)', { min: 0, max: 100 }), VERS], { itemLabel: b => `${b.chance ?? '?'}% → ${b.vers || 'fin'}`, make: () => ({}) })],
   scrutin: () => [
     A('mesure', 'Mesure proposée'),
@@ -99,16 +101,18 @@ const STEP = {
 };
 const stepFields = o => [S('type', 'Type d’écran', STEP_TYPES, { reset: true }), ...(STEP[o.type] || (() => []))()];
 
+const targets = n => [n.vers, ...(n.choix || []).map(c => c.vers), ...(n.branches || []).map(b => b.vers)].filter(Boolean);
+const flowTag = (o, arr) => { const inc = arr.filter(n => targets(n).includes(o.id)).map(n => n.id); return inc.length > 1 ? ` ⇄ ${inc.join('+')}` : (!inc.length && arr.indexOf(o) > 0 ? ' ⚠ inaccessible' : ''); };
 const dOpts = arr => [['', 'fin du dialogue'], ...(arr || []).map(n => [n.id, `${n.id} · ${(n.texte || n.type || '').slice(0, 24)}`])];
 const DVERS = k => S('vers', 'Suite', (r, ctx) => dOpts(ctx[k]));
 const DNODE_TYPES = [['perso', 'Réplique du personnage'], ['joueur', 'Choix du joueur'], ['hasard', 'Réaction au hasard (ses choix)']];
 const DNODE = k => ({
-  perso: () => [A('texte', 'Réplique'), L('variantes', 'Variantes (une tirée au hasard)', () => [A('texte', 'Variante')], { itemLabel: v => (v.texte || '(vide)').slice(0, 30), make: () => ({ texte: '' }) }), EFFETS('effets', 'Effets'), DVERS(k)],
-  joueur: () => [L('choix', 'Réponses du joueur (2 à 4)', () => [T('label', 'Réponse'), DVERS(k), EFFETS('effets', 'Effets')], { itemLabel: c => c.label || '(réponse)', make: () => ({ label: '' }), max: 4 })],
+  perso: () => [S('qui', 'Qui parle', () => [['', 'Ce personnage'], ...persOpts().slice(1)]), A('texte', 'Réplique'), L('variantes', 'Variantes (une tirée au hasard)', () => [A('texte', 'Variante')], { itemLabel: v => (v.texte || '(vide)').slice(0, 30), make: () => ({ texte: '' }) }), EFFETS('effets', 'Effets'), DVERS(k)],
+  joueur: () => [L('choix', 'Réponses du joueur (2 à 4)', () => [T('label', 'Réponse', { chips: true }), DVERS(k), EFFETS('effets', 'Effets')], { itemLabel: c => c.label || '(réponse)', make: () => ({ label: '' }), max: 4 })],
   hasard: () => [L('branches', 'Réactions possibles du personnage', () => [N('chance', 'Poids / chance (%)', { min: 0, max: 100 }), DVERS(k)], { itemLabel: b => `${b.chance ?? '?'}% → ${b.vers || 'fin'}`, make: () => ({}) })]
 });
 const DIALOGUE = (k, label) => L(k, label, o => [S('type', 'Qui parle', DNODE_TYPES, { reset: true }), ...((DNODE(k)[o.type]) || (() => []))()],
-  { itemLabel: o => `${o.id} · ${o.type === 'perso' ? (o.texte || '(vide)').slice(0, 22) : lbl(DNODE_TYPES, o.type)}`, make: () => ({ type: 'perso' }), auto: 'r' });
+  { itemLabel: (o, arr) => `${o.id} · ${o.type === 'perso' ? (o.texte || '(vide)').slice(0, 22) : lbl(DNODE_TYPES, o.type)}${flowTag(o, arr)}`, make: () => ({ type: 'perso' }), auto: 'r' });
 
 const PERSONNAGE = [
   T('nom', 'Nom'),
@@ -138,6 +142,9 @@ const QUETE = [
   S('prise', 'Comment elle arrive', [['tableau', 'Manuelle (tableau)'], ['aleatoire', 'Aléatoire'], ['automatique', 'Automatique (déclencheurs)']]),
   N('difficulte', 'Difficulté (1 à 5)', { min: 1, max: 5 }),
   A('resume', 'Résumé'),
+  H('Distribution'),
+  L('distribution', 'Personnages de la quête', () => [T('cle', 'Clé, utilisable dans les textes : {clé}', { raw: true }), S('personnage', 'Personnage', persOpts), T('role', 'Rôle (note)', { opt: true })],
+    { itemLabel: o => `${o.cle || '?'} → ${lbl(persOpts(), o.personnage)}`, make: () => ({}) }),
   H('Déclencheurs'),
   MODE('declencheursMode'),
   CONDITIONS('declencheurs', 'Déclencheurs'),
@@ -145,12 +152,13 @@ const QUETE = [
   L('objectifs', 'Objectifs', () => [S('cible', 'Art / voyage', CIBLES), T('genre', 'Genre', { opt: true }), T('epoque', 'Époque', { opt: true }), N('nombre', 'Nombre', { min: 1 })],
     { itemLabel: o => `${lbl(CIBLES, o.cible)} ×${o.nombre || '?'}`, make: () => ({ nombre: 1 }) }),
   H('Écrans'),
-  L('etapes', 'Écrans / étapes', stepFields, { itemLabel: (o) => `${o.id} · ${lbl(STEP_TYPES, o.type)}`, make: () => ({ type: 'texte' }), auto: 'e' }),
+  L('etapes', 'Écrans / étapes', stepFields, { itemLabel: (o, arr) => `${o.id} · ${lbl(STEP_TYPES, o.type)}${flowTag(o, arr)}`, make: () => ({ type: 'texte' }), auto: 'e' }),
   H('Complications'),
   L('complications', 'Complications possibles', () => [A('texte', 'Texte'), N('chance', 'Chance (%)', { min: 0, max: 100 }), N('difficulteMin', 'Difficulté minimale', { min: 1, max: 5 }), EFFETS('effets', 'Effets')],
     { itemLabel: c => `${c.chance ?? '?'}% · diff ≥ ${c.difficulteMin ?? '?'}`, make: () => ({}) }),
   H('Récompenses'),
-  EFFETS('recompenses', 'Effets en cas de réussite')
+  EFFETS('recompenses', 'Effets en cas de réussite'),
+  { t: 'play', which: 'quete', label: '▶ Jouer la quête' }
 ];
 const KINDS = {
   personnages: { title: 'Personnages', one: 'personnage', fields: PERSONNAGE, name: o => o.nom, sub: o => [o.maire && 'maire', o.unique && 'unique', o.quartier].filter(Boolean).join(' · ') },
@@ -208,7 +216,7 @@ const localBackend = {
 };
 
 // ───────────── État ─────────────
-const state = { imgCache: {}, tab: 'personnages', data: { personnages: {}, quetes: {} }, edit: null, q: '' };
+const state = { langs: { source: 'fr', langues: ['fr'] }, lang: 'fr', loaded: new Set(), imgCache: {}, tab: 'personnages', data: { personnages: {}, quetes: {} }, edit: null, q: '' };
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -224,31 +232,79 @@ const slug = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase
 async function loadAll() {
   const be = backend();
   const cache = JSON.parse(localStorage.getItem('cache') || '{}');
+  state.loaded = new Set();
   try {
-    for (const kind of Object.keys(KINDS)) {
-      const files = await be.list(kind);
-      const out = {};
-      await Promise.all(files.map(async f => {
-        const path = `${kind}/${f.name}`, id = f.name.replace(/\.json$/, '');
-        const c = cache[path];
-        if (c && c.sha === f.sha && be.name === 'GitHub') return (out[id] = c);
-        const r = await be.get(path);
-        if (r) out[id] = cache[path] = r;
-      }));
-      state.data[kind] = out;
-    }
+    const l = await fetchF(be, cache, 'langues.json');
+    if (l) { state.langs = l.obj; state.langsSha = l.sha; }
+    if (!state.langs.langues.includes(state.lang)) state.lang = state.langs.source;
+    for (const kind of Object.keys(KINDS))
+      state.data[kind] = build(kind, await listLoad(be, cache, kind), await listLoad(be, cache, `i18n/${src()}/${kind}`));
     localStorage.setItem('cache', JSON.stringify(cache));
   } catch (e) {
     toast('Hors ligne ou erreur : cache utilisé. ' + e.message, true);
-    for (const kind of Object.keys(KINDS)) {
-      state.data[kind] = {};
-      for (const [p, v] of Object.entries(cache)) if (p.startsWith(kind + '/')) state.data[kind][p.slice(kind.length + 1).replace(/\.json$/, '')] = v;
-    }
+    for (const kind of Object.keys(KINDS)) state.data[kind] = build(kind, fromCache(cache, kind), fromCache(cache, `i18n/${src()}/${kind}`));
   }
 }
 
+// ───────────── Traductions : structure + textes séparés ─────────────
+// Structure : <kind>/<id>.json (sans texte). Textes : i18n/<langue>/<kind>/<id>.json, clés plates « chemin.id.champ ».
+const uid = () => Math.random().toString(36).slice(2, 6);
+const src = () => state.langs.source;
+const ro = () => !!state.edit && state.edit.lang !== src();
+const dk = (kind, id, lang) => `draft:${kind}:${id || '_new'}:${lang}`;
+function tmerge(fields, st, map, path) {
+  const o = { ...st };
+  for (const f of fields) {
+    if ((f.t === 'text' || f.t === 'area') && !f.raw) o[f.k] = map[path + f.k] ?? st[f.k] ?? '';
+    else if (f.t === 'list') o[f.k] = (st[f.k] || []).map(it => { it = { ...it }; if (!it.id) it.id = uid(); return tmerge(f.fields(it), it, map, `${path}${f.k}.${it.id}.`); });
+  }
+  return o;
+}
+function tsplit(fields, obj, path, texts) {
+  const s = { ...obj };
+  for (const f of fields) {
+    if ((f.t === 'text' || f.t === 'area') && !f.raw) { if (obj[f.k]) texts[path + f.k] = obj[f.k]; delete s[f.k]; }
+    else if (f.t === 'list') s[f.k] = (obj[f.k] || []).map(it => { if (!it.id) it.id = uid(); return tsplit(f.fields(it), it, `${path}${f.k}.${it.id}.`, texts); });
+  }
+  return s;
+}
+async function fetchF(be, cache, path, sha) {
+  const c = cache[path];
+  if (c && sha && c.sha === sha && be.name === 'GitHub') return c;
+  const r = await be.get(path); if (r) cache[path] = r; return r;
+}
+async function listLoad(be, cache, dir) {
+  const out = {};
+  await Promise.all((await be.list(dir)).map(async f => { const r = await fetchF(be, cache, `${dir}/${f.name}`, f.sha); if (r) out[f.name.replace(/\.json$/, '')] = r; }));
+  return out;
+}
+function fromCache(cache, dir) {
+  const o = {}; for (const [p, v] of Object.entries(cache)) if (p.startsWith(dir + '/') && !p.slice(dir.length + 1).includes('/')) o[p.slice(dir.length + 1).replace(/\.json$/, '')] = v; return o;
+}
+function build(kind, structs, texts) {
+  const out = {}, K = KINDS[kind], S = src();
+  for (const [id, s] of Object.entries(structs)) {
+    const tm = (texts[id] && texts[id].obj) || {};
+    const merged = tmerge(K.fields, s.obj, tm, ''), sp = {};
+    const struct = tsplit(K.fields, JSON.parse(JSON.stringify(merged)), '', sp);
+    out[id] = { obj: merged, struct, rawStruct: JSON.stringify(s.obj), sha: s.sha, texts: { [S]: sp }, rawTexts: { [S]: JSON.stringify(tm) }, tsha: { [S]: texts[id] && texts[id].sha } };
+  }
+  return out;
+}
+async function loadLang(L) {
+  if (L === src() || state.loaded.has(L)) return;
+  const be = backend(), cache = JSON.parse(localStorage.getItem('cache') || '{}');
+  for (const kind of Object.keys(KINDS)) {
+    let tx; try { tx = await listLoad(be, cache, `i18n/${L}/${kind}`); } catch { tx = fromCache(cache, `i18n/${L}/${kind}`); }
+    for (const [id, e] of Object.entries(state.data[kind])) {
+      const t = tx[id]; e.texts[L] = (t && t.obj) || {}; e.tsha[L] = t && t.sha; e.rawTexts[L] = JSON.stringify(e.texts[L]);
+    }
+  }
+  localStorage.setItem('cache', JSON.stringify(cache)); state.loaded.add(L);
+}
+
 // ───────────── Rendu des formulaires ─────────────
-function draft() { if (state.edit) localStorage.setItem(`draft:${state.edit.kind}:${state.edit.id || '_new'}`, JSON.stringify(state.edit.obj)); }
+function draft() { if (state.edit) localStorage.setItem(dk(state.edit.kind, state.edit.id, state.edit.lang), JSON.stringify(state.edit.obj)); }
 
 function renderFields(fields, obj, root, rerender, ctx = {}) {
   const f = el('div');
@@ -258,32 +314,47 @@ function renderFields(fields, obj, root, rerender, ctx = {}) {
   }
   return f;
 }
+function chips(inp) {
+  const q = state.edit.kind === 'quetes';
+  const list = q ? ['joueur', ...(state.edit.obj.distribution || []).map(x => x.cle).filter(Boolean)] : ['joueur', 'nom'];
+  return el('div', { className: 'chips' }, list.map(k => el('button', {
+    type: 'button', className: 'mini', textContent: `{${k}}`, onclick: () => {
+      const p = inp.selectionStart ?? inp.value.length;
+      inp.value = inp.value.slice(0, p) + `{${k}}` + inp.value.slice(inp.selectionEnd ?? p);
+      inp.dispatchEvent(new Event('input')); inp.focus(); inp.setSelectionRange(p + k.length + 2, p + k.length + 2);
+    }
+  })));
+}
+function hintOf(d, ctx) {
+  const h = ro() && state.edit.hints && state.edit.hints[(ctx.path || '') + d.k];
+  return h ? el('small', { className: 'hint', textContent: `${src()} : ${h}` }) : null;
+}
 function renderField(d, obj, root, rerender, ctx = {}) {
   const change = () => draft();
   switch (d.t) {
-    case 'play': return el('button', { className: 'btn', textContent: d.label, onclick: () => play(d.which) });
+    case 'play': return el('button', { className: 'btn', textContent: d.label, onclick: () => d.which === 'quete' ? playQuest() : play(d.which) });
     case 'image': return imageField(d, obj);
     case 'head': return el('h3', { className: 'sub', textContent: d.label });
     case 'text': case 'num': {
-      const i = el('input', { type: d.t === 'num' ? 'number' : 'text', value: obj[d.k] ?? '' });
+      const i = el('input', { type: d.t === 'num' ? 'number' : 'text', value: obj[d.k] ?? '', disabled: (d.t === 'num' || d.raw) && ro() });
       if (d.min != null) i.min = d.min; if (d.max != null) i.max = d.max;
       if (d.t === 'num') i.inputMode = 'decimal';
       i.oninput = () => { if (i.value === '') delete obj[d.k]; else obj[d.k] = d.t === 'num' ? Number(i.value) : i.value; change(); };
-      return el('label', {}, d.label, i);
+      return d.chips ? el('div', {}, el('label', {}, d.label, hintOf(d, ctx), i), chips(i)) : el('label', {}, d.label, hintOf(d, ctx), i);
     }
     case 'area': {
       const i = el('textarea', { value: obj[d.k] ?? '' });
       i.oninput = () => { obj[d.k] = i.value; change(); };
-      return el('label', {}, d.label, i);
+      return el('div', {}, el('label', {}, d.label, hintOf(d, ctx), i), chips(i));
     }
     case 'bool': {
-      const i = el('input', { type: 'checkbox', checked: !!obj[d.k] });
+      const i = el('input', { type: 'checkbox', checked: !!obj[d.k], disabled: ro() });
       i.onchange = () => { obj[d.k] = i.checked; change(); };
       return el('label', { className: 'chk' }, i, d.label);
     }
     case 'select': {
       const opts = typeof d.opts === 'function' ? d.opts(root, ctx) : d.opts;
-      const s = el('select');
+      const s = el('select', { disabled: ro() });
       if (!opts.some(o => o[0] === (obj[d.k] ?? ''))) s.append(el('option', { value: '', textContent: '—' }));
       opts.forEach(([v, l]) => s.append(el('option', { value: v, textContent: l, selected: v === (obj[d.k] ?? '') })));
       if (obj[d.k] == null && !opts.some(o => o[0] === '')) s.value = opts[0] ? '' : '';
@@ -298,7 +369,7 @@ function renderField(d, obj, root, rerender, ctx = {}) {
       const v = (obj[d.k] = obj[d.k] || {});
       const box = el('div', {}, el('h3', { className: 'sub', textContent: d.label }));
       for (const [id, a, b] of AXES) {
-        const out = el('span'), r = el('input', { type: 'range', min: -3, max: 3, step: 1, value: v[id] ?? 0 });
+        const out = el('span'), r = el('input', { type: 'range', min: -3, max: 3, step: 1, value: v[id] ?? 0, disabled: ro() });
         const show = () => (out.textContent = v[id] == null ? 'non défini' : (v[id] > 0 ? '+' : '') + v[id]);
         r.oninput = () => { v[id] = Number(r.value); show(); change(); };
         const x = el('button', { className: 'mini', textContent: '×', onclick: () => { delete v[id]; r.value = 0; show(); change(); } });
@@ -314,15 +385,17 @@ function renderField(d, obj, root, rerender, ctx = {}) {
         const det = el('details', { className: 'item' });
         const mv = (n) => el('button', { className: 'mini', textContent: n < 0 ? '↑' : '↓', onclick: e => { e.preventDefault(); const j = i + n; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; change(); rerender(); } });
         const rm = el('button', { className: 'mini del', textContent: '✕', onclick: e => { e.preventDefault(); if (confirm('Supprimer cet élément ?')) { arr.splice(i, 1); change(); rerender(); } } });
-        det.append(el('summary', {}, el('span', { textContent: d.itemLabel ? d.itemLabel(it) : (it.type || '…') }), mv(-1), mv(1), rm));
-        det.append(renderFields(d.fields(it), it, root, rerender, { ...ctx, [d.k]: arr }));
+        if (!it.id) it.id = uid();
+        det.append(el('summary', {}, el('span', { textContent: d.itemLabel ? d.itemLabel(it, arr) : (it.type || '…') }), ...(ro() ? [] : [mv(-1), mv(1), rm])));
+        det.append(renderFields(d.fields(it), it, root, rerender, { ...ctx, [d.k]: arr, path: `${ctx.path || ''}${d.k}.${it.id}.` }));
         if (state.open && state.open.has(det.dataset.k = `${d.k}:${it.id || i}`)) det.open = true;
         det.ontoggle = () => { state.open = state.open || new Set(); det.open ? state.open.add(det.dataset.k) : state.open.delete(det.dataset.k); };
         box.append(det);
       });
-      if (!d.max || arr.length < d.max) box.append(el('button', {
+      if (!ro() && (!d.max || arr.length < d.max)) box.append(el('button', {
         className: 'btn', textContent: '+ Ajouter', onclick: () => {
           const n = d.make ? d.make() : {};
+          n.id = uid();
           if (d.auto) n.id = d.auto + (1 + Math.max(0, ...arr.map(x => parseInt(String(x.id).slice(d.auto.length)) || 0)));
           arr.push(n); change(); rerender();
         }
@@ -333,7 +406,7 @@ function renderField(d, obj, root, rerender, ctx = {}) {
 }
 // ───────────── Image du personnage ─────────────
 async function imgUrl(obj) {
-  if (state.edit && state.edit.pending) return state.edit.pending.dataUrl;
+  if (state.edit && state.edit.pending && obj === state.edit.obj) return state.edit.pending.dataUrl;
   if (!obj.image) return null;
   if (!(obj.image in state.imgCache)) { try { state.imgCache[obj.image] = await backend().blobUrl(obj.image); } catch { state.imgCache[obj.image] = null; } }
   return state.imgCache[obj.image];
@@ -373,45 +446,112 @@ function imageField(d, obj) {
   const inp = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => take(inp.files[0]) });
   box.ondragover = e => { e.preventDefault(); box.classList.add('over'); };
   box.ondragleave = () => box.classList.remove('over');
-  box.ondrop = e => { e.preventDefault(); box.classList.remove('over'); take(e.dataTransfer.files[0]); };
+  box.ondrop = e => { if (ro()) return; e.preventDefault(); box.classList.remove('over'); take(e.dataTransfer.files[0]); };
   box.append(prev, el('div', {}, el('div', { textContent: 'Glisse une image ici, ou' }),
-    el('div', { className: 'row' }, el('button', { className: 'btn', textContent: 'Choisir un fichier', onclick: () => inp.click() }),
-      el('button', { className: 'btn del', textContent: 'Retirer', onclick: () => { state.edit.pending = null; delete obj.image; paint(); } })), inp));
+    ...(ro() ? [] : [el('div', { className: 'row' }, el('button', { className: 'btn', textContent: 'Choisir un fichier', onclick: () => inp.click() }),
+      el('button', { className: 'btn del', textContent: 'Retirer', onclick: () => { state.edit.pending = null; delete obj.image; paint(); } })), inp])));
   paint();
   return el('div', {}, el('h3', { className: 'sub', textContent: d.label }), box);
 }
 
-// ───────────── Lecteur de dialogue ─────────────
+// ───────────── Lecteur (dialogues et quêtes) ─────────────
+const playerName = () => localStorage.getItem('playerName') || 'Joueur';
+const persName = pid => (state.data.personnages[pid] && state.data.personnages[pid].obj.nom) || pid || '';
+const fill = (t, vars) => (t || '').replace(/\{([^}]+)\}/g, (m, k) => vars[k] ?? m);
+async function pidImg(pid) {
+  if (state.edit.kind === 'personnages' && pid === state.edit.id) return imgUrl(state.edit.obj);
+  const e = state.data.personnages[pid]; return e ? imgUrl(e.obj) : null;
+}
 function closePlayer() { $('#player').hidden = true; document.body.classList.remove('playing'); }
+// cast : [{key, name, url}] ; panel dessine tous les portraits, le locuteur actif est en pleine lumière
+function panel(cast, activeKey, who, text, buttons, note) {
+  const P = $('#player');
+  const nm = el('input', { className: 'pn', value: playerName(), oninput: e => localStorage.setItem('playerName', e.target.value) });
+  P.replaceChildren(
+    el('div', { className: 'ph' }, ...cast.map(c => el('span', { className: 'cs' + (c.key === activeKey ? ' on' : '') }, portrait(c.url, 'sm'))), el('b', { textContent: who || '' }), el('button', { className: 'mini', textContent: '✕', onclick: closePlayer })),
+    el('p', { className: 'say', textContent: text || '…' }),
+    ...(note ? [el('small', { className: 'mut', textContent: note })] : []),
+    el('div', { className: 'btns' }, buttons),
+    el('label', { className: 'pnl' }, 'Nom du joueur (test) ', nm));
+  P.hidden = false; document.body.classList.add('playing');
+}
+const pick = arr => { const t = arr.reduce((s, b) => s + (b.chance ?? 1), 0); let r = Math.random() * t; for (const b of arr) { r -= b.chance ?? 1; if (r <= 0) return b; } return arr[arr.length - 1]; };
+const effNote = e => (e || []).length ? 'Effets : ' + e.map(effLabel).join(', ') : '';
+
 async function play(key) {
-  const { obj } = state.edit, nodes = obj[key] || [], P = $('#player');
+  const { obj } = state.edit, nodes = obj[key] || [];
   if (!nodes.length) return toast('Ce dialogue est vide.', true);
-  const url = await imgUrl(obj), name = obj.nom || 'Personnage';
+  const selfId = state.edit.id || '_self', selfName = obj.nom || 'Personnage';
+  const ids = [...new Set(nodes.map(n => n.qui).filter(Boolean))];
+  const cast = [{ key: 'self', name: selfName, url: await imgUrl(obj) }, ...(await Promise.all(ids.map(async p => ({ key: p, name: persName(p), url: await pidImg(p) }))))];
+  const vars = () => ({ joueur: playerName(), nom: selfName });
   const byId = id => nodes.find(n => n.id === id);
-  const pick = arr => { const t = arr.reduce((s, b) => s + (b.chance ?? 1), 0); let r = Math.random() * t; for (const b of arr) { r -= b.chance ?? 1; if (r <= 0) return b; } return arr[arr.length - 1]; };
-  const show = (who, text, buttons, note) => {
-    P.replaceChildren(el('div', { className: 'ph' }, portrait(url, 'sm'), el('b', { textContent: who }), el('button', { className: 'mini', textContent: '✕', onclick: closePlayer })),
-      el('p', { className: 'say', textContent: text || '…' }), ...(note ? [el('small', { className: 'mut', textContent: note })] : []), el('div', { className: 'btns' }, buttons));
-    P.hidden = false; document.body.classList.add('playing');
-  };
-  const end = () => show('', '— fin du dialogue —', [el('button', { className: 'btn', textContent: '↺ Rejouer', onclick: () => go(nodes[0], 0) })]);
+  const end = () => panel(cast, null, '', '— fin du dialogue —', [el('button', { className: 'btn', textContent: '↺ Rejouer', onclick: () => go(nodes[0], 0) })]);
   const go = (n, depth) => {
     if (!n || depth > 60) return end();
     if (n.type === 'hasard') { const b = (n.branches || []).length ? pick(n.branches) : null; return go(b && byId(b.vers), depth + 1); }
-    const note = (n.effets || []).length ? 'Effets : ' + n.effets.map(effLabel).join(', ') : '';
-    if (n.type === 'joueur') {
-      return show('Toi', 'Que réponds-tu ?', (n.choix || []).map(c => el('button', { className: 'btn', textContent: c.label || '…', onclick: () => go(byId(c.vers), depth + 1) })));
-    }
+    if (n.type === 'joueur') return panel(cast, null, playerName(), 'Que réponds-tu ?', (n.choix || []).map(c => el('button', { className: 'btn', textContent: fill(c.label, vars()) || '…', onclick: () => go(byId(c.vers), depth + 1) })), '');
     const lines = [n.texte, ...(n.variantes || []).map(v => v.texte)].filter(x => x != null);
-    const t = lines[Math.floor(Math.random() * lines.length)];
-    const nx = byId(n.vers);
-    show(name, t, [el('button', { className: 'btn pri', textContent: nx ? 'Suivant ›' : 'Fin', onclick: () => go(nx, depth + 1) })], note);
+    const nx = byId(n.vers), k = n.qui || 'self', who = k === 'self' ? selfName : persName(k);
+    panel(cast, k, who, fill(lines[Math.floor(Math.random() * lines.length)], vars()), [el('button', { className: 'btn pri', textContent: nx ? 'Suivant ›' : 'Fin', onclick: () => go(nx, depth + 1) })], effNote(n.effets));
   };
   go(nodes[0], 0);
 }
 
+async function playQuest() {
+  const { obj } = state.edit, steps = obj.etapes || [];
+  if (!steps.length) return toast('Cette quête n’a aucun écran.', true);
+  const roles = { donneur: obj.donneur || '' };
+  (obj.distribution || []).forEach(x => { if (x.cle) roles[x.cle] = x.personnage || ''; });
+  const pids = [...new Set(Object.values(roles).filter(Boolean))];
+  const cast = await Promise.all(pids.map(async p => ({ key: p, name: persName(p), url: await pidImg(p) })));
+  const vars = () => { const v = { joueur: playerName() }; for (const [k, p] of Object.entries(roles)) v[k] = p ? persName(p) : k; return v; };
+  const byId = id => steps.find(x => x.id === id);
+  const diff = obj.difficulte || 1;
+  const comps = (obj.complications || []).filter(c => diff >= (c.difficulteMin || 1) && Math.random() * 100 < (c.chance ?? 0));
+  const end = () => panel(cast, null, '', '— fin de la quête —', [el('button', { className: 'btn', textContent: '↺ Rejouer', onclick: start }), el('button', { className: 'btn', textContent: 'Fermer', onclick: closePlayer })], effNote(obj.recompenses) && 'Récompenses (si réussite) — ' + effNote(obj.recompenses));
+  const go = (n, depth) => {
+    if (!n || depth > 80) return end();
+    const k = n.qui === undefined ? '' : n.qui, pid = roles[k], v = vars();
+    const who = k === 'joueur' ? playerName() : pid ? persName(pid) : '';
+    const text = fill(n.texte, v), nx = byId(n.vers);
+    const next = (label = 'Suivant ›') => [el('button', { className: 'btn pri', textContent: nx ? label : 'Fin', onclick: () => go(nx, depth + 1) })];
+    switch (n.type) {
+      case 'choix': return panel(cast, pid, who, text, (n.choix || []).map(c => el('button', { className: 'btn', textContent: fill(c.label, v) || '…', onclick: () => go(byId(c.vers), depth + 1) })), (n.effets || []).length ? effNote(n.effets) : '');
+      case 'aleatoire': { const b = (n.branches || []).length ? pick(n.branches) : null; return go(b && byId(b.vers), depth + 1); }
+      case 'attente': return panel(cast, null, '', `⏳ ${n.jours ?? '?'} jour(s) plus tard…`, next());
+      case 'scrutin': {
+        const ax = lbl(AXES_OPTS, n.axe), cost = n.coutBonheur ? ` (coût : ${n.coutBonheur} bonheur)` : '';
+        const resolve = bias => {
+          const p = Math.min(.95, Math.max(.05, .5 + bias)); const ok = Math.random() < p;
+          panel(cast, null, 'Scrutin', `${ok ? '✔ Mesure adoptée' : '✘ Mesure rejetée'} (résultat simulé)`, next(), effNote(ok ? n.effetsAdopte : n.effetsRejete));
+        };
+        return panel(cast, null, 'Scrutin', fill(n.mesure, v), [
+          el('button', { className: 'btn', textContent: 'Influencer pour' + cost, onclick: () => resolve(.25) }),
+          el('button', { className: 'btn', textContent: 'Laisser libre cours', onclick: () => resolve(0) }),
+          el('button', { className: 'btn', textContent: 'Influencer contre' + cost, onclick: () => resolve(-.25) })], `Dépend du penchant : ${lbl(QUARTIERS, n.parametre)} · ${ax}`);
+      }
+      case 'fin': return panel(cast, pid, who, text, [el('button', { className: 'btn', textContent: '↺ Rejouer', onclick: start }), el('button', { className: 'btn', textContent: 'Fermer', onclick: closePlayer })], `Issue : ${lbl([['succes', 'succès'], ['echec', 'échec'], ['neutre', 'neutre']], n.issue)}. ${effNote(n.effets)} ${effNote(obj.recompenses) && n.issue === 'succes' ? 'Récompenses — ' + effNote(obj.recompenses) : ''}`);
+      default: return panel(cast, pid, who, text, next(), effNote(n.effets));
+    }
+  };
+  const start = () => {
+    const ob = (obj.objectifs || []).map(o => `${lbl(CIBLES, o.cible)}${o.genre ? ' · ' + o.genre : ''}${o.epoque ? ' · ' + o.epoque : ''} ×${o.nombre || 1}`).join(' ; ');
+    const info = [ob && 'Objectifs : ' + ob, comps.length ? '⚠ Complications tirées : ' + comps.map(c => `${fill(c.texte, vars()) || '…'} ${effNote(c.effets)}`).join(' / ') : (obj.complications || []).length ? 'Aucune complication tirée cette fois.' : ''].filter(Boolean).join('\n');
+    panel(cast, null, obj.titre || 'Quête', fill(obj.resume, vars()), [el('button', { className: 'btn pri', textContent: 'Commencer ›', onclick: () => go(steps[0], 0) })], info);
+  };
+  start();
+}
+
 // ───────────── Vues ─────────────
+function renderLang() {
+  const sel = $('#lang'); sel.replaceChildren();
+  state.langs.langues.forEach(l => sel.append(el('option', { value: l, textContent: l.toUpperCase() + (l === src() ? ' ★' : ''), selected: l === state.lang })));
+  sel.disabled = !!state.edit;
+  sel.onchange = () => { state.lang = sel.value; render(); };
+}
 function renderTabs() {
+  renderLang();
   const t = $('#tabs'); t.replaceChildren();
   [['personnages', 'Personnages'], ['quetes', 'Quêtes'], ['manques', 'Manques'], ['reglages', 'Réglages']].forEach(([k, l]) =>
     t.append(el('button', { className: state.tab === k ? 'on' : '', textContent: l, onclick: () => { if (state.edit && !confirm('Quitter sans enregistrer ?')) return; state.edit = null; state.tab = k; render(); } })));
@@ -439,19 +579,23 @@ function renderList() {
       list.append(el('button', { className: 'card', onclick: () => open(kind, id) }, K.name(e.obj) || '(sans nom)', el('small', { textContent: id + ' · ' + K.sub(e.obj) }))));
   }
   fill();
-  document.body.append(el('button', { className: 'fab', textContent: '+', onclick: () => open(kind, null) }));
+  if (state.lang !== src()) m.append(el('p', { className: 'mut', textContent: `Langue d’édition : ${state.lang.toUpperCase()}. Ouvre un élément pour traduire ses textes (la structure n’est modifiable qu’en ${src().toUpperCase()}).` }));
+  document.body.append(el('button', { className: 'fab', textContent: '+', onclick: () => state.lang !== src() ? toast(`Création uniquement en ${src().toUpperCase()}.`, true) : open(kind, null) }));
 }
-function open(kind, id) {
-  let obj = id ? JSON.parse(JSON.stringify(state.data[kind][id].obj)) : {};
-  const d = localStorage.getItem(`draft:${kind}:${id || '_new'}`);
+async function open(kind, id) {
+  const lang = state.lang, K = KINDS[kind];
+  if (lang !== src()) await loadLang(lang);
+  const e = id && state.data[kind][id];
+  let obj = e ? tmerge(K.fields, JSON.parse(JSON.stringify(e.struct)), e.texts[lang] || {}, '') : {};
+  const d = localStorage.getItem(dk(kind, id, lang));
   if (d && confirm('Un brouillon non enregistré existe. Le reprendre ?')) obj = JSON.parse(d);
-  state.edit = { kind, id, obj }; state.open = new Set(); render(); scrollTo(0, 0);
+  state.edit = { kind, id, obj, lang, hints: lang !== src() && e ? e.texts[src()] : null }; state.open = new Set(); render(); scrollTo(0, 0);
 }
 function renderEdit() {
   const { kind, id, obj } = state.edit, K = KINDS[kind], m = $('#main'), bar = $('#bar');
   const form = el('div');
   const paint = () => { const y = scrollY; form.replaceChildren(renderFields(K.fields, obj, obj, paint)); scrollTo(0, y); };
-  m.append(el('h2', { textContent: id ? `${K.one} · ${id}` : `Nouveau ${K.one}` }));
+  m.append(el('h2', { textContent: (id ? `${K.one} · ${id}` : `Nouveau ${K.one}`) + ` · ${state.edit.lang.toUpperCase()}` + (ro() ? ' (traduction)' : '') }));
   m.append(form);
   paint();
   const stat = id ? kind === 'personnages' ? usedBy(id) : '' : '';
@@ -459,7 +603,7 @@ function renderEdit() {
   bar.hidden = false;
   bar.append(
     el('button', { className: 'btn', textContent: 'Fermer', onclick: () => { if (confirm('Fermer ? (le brouillon est conservé)')) { state.edit = null; render(); } } }),
-    ...(id ? [el('button', { className: 'btn del', textContent: 'Supprimer', onclick: () => remove(kind, id) })] : []),
+    ...(id && !ro() ? [el('button', { className: 'btn del', textContent: 'Supprimer', onclick: () => remove(kind, id) })] : []),
     el('button', { className: 'btn pri', textContent: 'Enregistrer', onclick: () => save() }));
 }
 function usedBy(pid) {
@@ -467,66 +611,93 @@ function usedBy(pid) {
   return qs.length ? 'Quêtes données : ' + qs.join(', ') : 'Aucune quête donnée.';
 }
 async function save() {
-  const { kind, obj } = state.edit, K = KINDS[kind];
+  const { kind, obj, lang } = state.edit, K = KINDS[kind], be = backend(), S = src();
+  const cacheSet = (p, v) => { const c = JSON.parse(localStorage.getItem('cache') || '{}'); c[p] = v; localStorage.setItem('cache', JSON.stringify(c)); };
   let id = state.edit.id;
-  if (!id) {
-    id = slug(K.name(obj));
-    if (!id) return toast('Donne d’abord un nom / titre.', true);
-    const base = id; let n = 2; while (state.data[kind][id]) id = `${base}-${n++}`;
-  }
-  obj.id = id;
   try {
+    if (lang !== S) {
+      const e = state.data[kind][id], texts = {};
+      tsplit(K.fields, JSON.parse(JSON.stringify(obj)), '', texts);
+      if (JSON.stringify(texts) !== e.rawTexts[lang]) {
+        const p = `i18n/${lang}/${kind}/${id}.json`;
+        e.tsha[lang] = await be.put(p, texts, e.tsha[lang], `traduction ${lang} : ${kind}/${id}`);
+        e.texts[lang] = texts; e.rawTexts[lang] = JSON.stringify(texts); cacheSet(p, { obj: texts, sha: e.tsha[lang] });
+      }
+      localStorage.removeItem(dk(kind, id, lang));
+      toast('Traduction enregistrée ✔'); state.edit = null; return render();
+    }
+    if (!id) {
+      id = slug(K.name(obj));
+      if (!id) return toast('Donne d’abord un nom / titre.', true);
+      const base = id; let n = 2; while (state.data[kind][id]) id = `${base}-${n++}`;
+    }
+    obj.id = id;
     const pend = state.edit.pending;
     if (pend) {
       const ip = `images/${id}.${pend.ext}`;
-      await backend().putBin(ip, pend.dataUrl, `image : ${id}`);
+      await be.putBin(ip, pend.dataUrl, `image : ${id}`);
       obj.image = ip; delete state.imgCache[ip]; state.edit.pending = null;
     }
-  } catch (e) { return toast(e.message, true); }
-  const path = `${kind}/${id}.json`, prev = state.data[kind][id];
-  try {
-    const sha = await backend().put(path, obj, prev && prev.sha, `${prev ? 'maj' : 'ajout'} ${K.one} : ${id}`);
-    state.data[kind][id] = { obj: JSON.parse(JSON.stringify(obj)), sha };
-    const cache = JSON.parse(localStorage.getItem('cache') || '{}'); cache[path] = state.data[kind][id]; localStorage.setItem('cache', JSON.stringify(cache));
-    localStorage.removeItem(`draft:${kind}:${state.edit.id || '_new'}`);
-    state.edit.id = id; draft(); localStorage.removeItem(`draft:${kind}:${id}`);
+    const prev = state.data[kind][id], texts = {};
+    const struct = tsplit(K.fields, JSON.parse(JSON.stringify(obj)), '', texts);
+    const msg = `${prev ? 'maj' : 'ajout'} ${K.one} : ${id}`;
+    let sha = prev && prev.sha;
+    if (!prev || JSON.stringify(struct) !== prev.rawStruct) { sha = await be.put(`${kind}/${id}.json`, struct, sha, msg); cacheSet(`${kind}/${id}.json`, { obj: struct, sha }); }
+    let tsha = prev && prev.tsha[S];
+    if (JSON.stringify(texts) !== (prev ? prev.rawTexts[S] : '{}')) { const p = `i18n/${S}/${kind}/${id}.json`; tsha = await be.put(p, texts, tsha, msg); cacheSet(p, { obj: texts, sha: tsha }); }
+    state.data[kind][id] = {
+      obj: tmerge(K.fields, struct, texts, ''), struct, rawStruct: JSON.stringify(struct), sha,
+      texts: { ...(prev ? prev.texts : {}), [S]: texts }, rawTexts: { ...(prev ? prev.rawTexts : {}), [S]: JSON.stringify(texts) }, tsha: { ...(prev ? prev.tsha : {}), [S]: tsha }
+    };
+    localStorage.removeItem(dk(kind, state.edit.id, lang)); localStorage.removeItem(dk(kind, id, lang));
     toast('Enregistré ✔'); state.edit = null; render();
   } catch (e) { toast(e.message, true); }
 }
 async function remove(kind, id) {
-  if (!confirm(`Supprimer définitivement « ${id} » ?`)) return;
+  if (!confirm(`Supprimer définitivement « ${id} » (structure et toutes les traductions) ?`)) return;
+  const be = backend();
   try {
-    await backend().del(`${kind}/${id}.json`, state.data[kind][id].sha, `suppression ${KINDS[kind].one} : ${id}`);
-    delete state.data[kind][id]; localStorage.removeItem(`draft:${kind}:${id}`); state.edit = null; toast('Supprimé'); render();
+    await be.del(`${kind}/${id}.json`, state.data[kind][id].sha, `suppression ${KINDS[kind].one} : ${id}`);
+    for (const L of state.langs.langues) { const p = `i18n/${L}/${kind}/${id}.json`; const r = await be.get(p).catch(() => null); if (r) await be.del(p, r.sha, `suppression textes ${L} : ${id}`); }
+    delete state.data[kind][id]; state.langs.langues.forEach(L => localStorage.removeItem(dk(kind, id, L))); state.edit = null; toast('Supprimé'); render();
   } catch (e) { toast(e.message, true); }
 }
-function missing(fields, obj, path, out) {
+function missing(fields, obj, path, out, key, map, sm) {
   for (const f of fields) {
     if (f.show && !f.show(obj)) continue;
-    if ((f.t === 'text' || f.t === 'area') && !f.opt && !obj[f.k]) out.push(path + f.label);
-    if (f.t === 'list') (obj[f.k] || []).forEach((it, i) => missing(f.fields(it), it, `${path}${f.label} #${i + 1} › `, out));
+    if ((f.t === 'text' || f.t === 'area') && !f.raw && !f.opt && !map[key + f.k] && (sm === map || sm[key + f.k])) out.push(path + f.label);
+    if (f.t === 'list') (obj[f.k] || []).forEach((it, i) => missing(f.fields(it), it, `${path}${f.label} #${i + 1} › `, out, `${key}${f.k}.${it.id}.`, map, sm));
   }
 }
-function renderMissing() {
-  const m = $('#main'); let total = 0;
-  m.append(el('p', { className: 'mut', textContent: 'Textes laissés vides, à écrire.' }));
+async function renderMissing() {
+  const m = $('#main'), L = state.lang; let total = 0;
+  if (L !== src()) await loadLang(L);
+  if (state.tab !== 'manques' || state.edit) return;
+  m.append(el('p', { className: 'mut', textContent: L === src() ? 'Textes laissés vides, à écrire.' : `Textes à traduire en ${L.toUpperCase()}.` }));
   for (const [kind, K] of Object.entries(KINDS)) for (const [id, e] of Object.entries(state.data[kind])) {
-    const out = []; missing(K.fields, e.obj, '', out); if (!out.length) continue; total += out.length;
+    const out = [], map = e.texts[L] || {}; missing(K.fields, e.struct, '', out, '', map, L === src() ? map : (e.texts[src()] || {})); if (!out.length) continue; total += out.length;
     m.append(el('details', { className: 'item' }, el('summary', {}, el('span', { textContent: `${K.name(e.obj) || id} (${out.length})` })), el('ul', {}, out.map(x => el('li', { textContent: x }))),
       el('button', { className: 'btn', textContent: 'Ouvrir', onclick: () => { state.tab = kind; open(kind, id); } })));
   }
   if (!total) m.append(el('p', { className: 'ok', textContent: 'Rien ne manque.' }));
 }
 function renderSettings() {
-  const c = store.cfg, m = $('#main');
+  const c = store.cfg, m = $('#main'), lg = JSON.parse(JSON.stringify(state.langs));
   const f = (k, label, type = 'text', ph = '') => el('label', {}, label, el('input', { type, value: c[k] || '', placeholder: ph, autocomplete: 'off', oninput: e => (c[k] = e.target.value.trim()) }));
   m.append(
     el('p', { className: 'mut', textContent: 'Sans jeton, tout est stocké localement sur cet appareil (mode test). Avec jeton : un commit par enregistrement.' }),
     f('repo', 'Repo (propriétaire/nom)', 'text', 'toi/sharavan-content'), f('branch', 'Branche', 'text', 'main'),
     f('token', 'Jeton GitHub (fine-grained, ce repo seulement, Contents: lecture/écriture)', 'password'),
     el('div', { className: 'row' },
-      el('button', { className: 'btn pri', textContent: 'Enregistrer et recharger', onclick: async () => { store.cfg = c; await loadAll(); toast('Réglages enregistrés'); } }),
-      el('button', { className: 'btn', textContent: 'Vider le cache', onclick: () => { localStorage.removeItem('cache'); toast('Cache vidé'); } })));
+      el('button', { className: 'btn pri', textContent: 'Enregistrer et recharger', onclick: async () => { store.cfg = c; await loadAll(); renderLang(); toast('Réglages enregistrés'); } }),
+      el('button', { className: 'btn', textContent: 'Vider le cache', onclick: () => { localStorage.removeItem('cache'); toast('Cache vidé'); } })),
+    el('h3', { className: 'sub', textContent: 'Langues du jeu' }),
+    el('label', {}, 'Langue source (celle où tu écris)', el('input', { value: state.langs.source, oninput: e => (lg.source = e.target.value.trim().toLowerCase()) })),
+    el('label', {}, 'Langues (codes séparés par des virgules : fr, en, de…)', el('input', { value: state.langs.langues.join(', '), oninput: e => (lg.langues = e.target.value.split(',').map(x => x.trim().toLowerCase()).filter(Boolean)) })),
+    el('button', { className: 'btn pri', textContent: 'Enregistrer les langues', onclick: async () => {
+      if (!lg.source || !lg.langues.includes(lg.source)) lg.langues = [...new Set([lg.source || 'fr', ...lg.langues])];
+      try { state.langsSha = await backend().put('langues.json', lg, state.langsSha, 'langues du jeu'); state.langs = { ...lg }; state.loaded = new Set(); renderLang(); toast('Langues enregistrées'); } catch (e) { toast(e.message, true); }
+    } }));
 }
 
 // ───────────── Démarrage ─────────────
