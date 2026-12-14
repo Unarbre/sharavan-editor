@@ -33,6 +33,7 @@ const H = label => ({ t: 'head', label });
 const PENCH = { t: 'axes', k: 'penchants', label: 'Penchants' };
 
 const persOpts = () => [['', '—'], ...Object.entries(state.data.personnages).map(([id, e]) => [id, e.obj.nom || id])];
+const tableauGiver = () => { const e = Object.entries(state.data.personnages).find(([, p]) => p.obj.tableau); return e && { id: e[0], obj: e[1].obj }; };
 const queteOpts = () => [['', '—'], ...Object.entries(state.data.quetes).map(([id, e]) => [id, e.obj.titre || id])];
 const etapeOpts = root => [['', 'fin du scénario'], ...(root.etapes || []).map(e => [e.id, `${e.id} · ${e.type || ''}`])];
 const lbl = (opts, v) => (opts.find(o => o[0] === v) || [, v || '?'])[1];
@@ -124,8 +125,9 @@ const DIALOGUE = (k, label) => L(k, label, o => [S('type', 'Qui parle', DNODE_TY
 
 const PERSONNAGE = [
   T('nom', 'Nom'),
-  S('quartier', 'Quartier', [['', '—'], ...ARTS]),
+  S('quartier', 'Quartier / affiliation', [['', '—'], ['terres-libres', 'Terres libres (sans affiliation)'], ...ARTS]),
   B('unique', 'Habitant unique'),
+  B('tableau', 'Donne les quêtes du tableau (ex. le panneau)'),
   B('maire', 'Maire du quartier'),
   B('porteVoix', 'Porte-voix'),
   A('description', 'Description'),
@@ -145,6 +147,7 @@ const PERSONNAGE = [
 const QUETE = [
   T('titre', 'Titre'),
   S('donneur', 'Donnée par', persOpts),
+  { t: 'note', show: o => o.prise === 'tableau' && !o.donneur, text: () => { const t = tableauGiver(); return t ? `Sans donneur précisé, une quête du tableau est donnée par : ${t.obj.nom || t.id}.` : 'Aucun personnage n’est marqué « donne les quêtes du tableau ».'; } },
   S('repetition', 'Répétition', [['oneshot', 'Une seule fois (one-shot)'], ['repetitive', 'Répétitive']]),
   N('delaiJours', 'Délai avant retour (jours)', { min: 0, show: o => o.repetition === 'repetitive' }),
   S('prise', 'Comment elle arrive', [['tableau', 'Manuelle (tableau)'], ['aleatoire', 'Aléatoire'], ['automatique', 'Automatique (déclencheurs)']]),
@@ -358,6 +361,7 @@ function renderField(d, obj, root, rerender, ctx = {}) {
   switch (d.t) {
     case 'play': return el('button', { className: 'btn', textContent: d.label, onclick: () => d.which === 'quete' ? playQuest() : play(d.which) });
     case 'image': return imageField(d, obj);
+    case 'note': return el('p', { className: 'mut', textContent: d.text(obj) });
     case 'head': return el('h3', { className: 'sub', textContent: d.label });
     case 'text': case 'num': {
       const i = el('input', { type: d.t === 'num' ? 'number' : 'text', value: obj[d.k] ?? '', disabled: (d.t === 'num' || d.raw) && ro() });
@@ -557,7 +561,7 @@ async function play(key) {
 async function playQuest() {
   const { obj } = state.edit, steps = obj.etapes || [];
   if (!steps.length) return toast('Cette quête n’a aucun écran.', true);
-  const roles = { donneur: obj.donneur || '' };
+  const roles = { donneur: obj.donneur || (obj.prise === 'tableau' && tableauGiver() ? tableauGiver().id : '') };
   (obj.distribution || []).forEach(x => { if (x.cle) roles[x.cle] = x.personnage || ''; });
   const pids = [...new Set(Object.values(roles).filter(Boolean))];
   const cast = await Promise.all(pids.map(async p => ({ key: p, name: persName(p), url: await pidImg(p) })));
