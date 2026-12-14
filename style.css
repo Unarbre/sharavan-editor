@@ -48,3 +48,14 @@ body.playing{padding-bottom:50vh}
 .top{display:flex;align-items:center;gap:8px}.top h1{flex:1}.top select{width:auto;margin:0}.hint{display:block;color:var(--acc);margin-top:2px;white-space:pre-wrap}
 .cs{opacity:.35;display:inline-block}.cs.on{opacity:1;outline:2px solid var(--acc);border-radius:10px}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.pnl{font-size:12px;margin-top:10px}.pn{width:140px;display:inline-block;padding:4px}
 #player .say,#player small{white-space:pre-wrap}
+
+.t-b{font-weight:700}.t-i{font-style:italic}.t-big{font-size:1.4em}.t-small{font-size:.75em}.t-glow{text-shadow:0 0 8px var(--acc),0 0 2px #fff}
+.t-shake{display:inline-block;animation:shk .25s infinite}
+.say.didasc{font-style:italic;text-align:center;color:var(--mut)}
+.say.fx-secousse{animation:shk .25s 4}
+.say.fx-cri{font-size:22px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;animation:pop .35s}
+.say.fx-murmure{font-size:14px;opacity:.6}
+.say.fx-fondu{animation:fade 2.2s}
+@keyframes shk{0%,100%{transform:translate(0,0)}25%{transform:translate(calc(var(--amp,3px)*-1),1px)}50%{transform:translate(var(--amp,3px),-1px)}75%{transform:translate(calc(var(--amp,3px)*-.5),1px)}}
+@keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
+@keyframes fade{from{opacity:0}to{opacity:1}}

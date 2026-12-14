@@ -82,11 +82,18 @@ const EFFETS = (k, label) => L(k, label, effFields, { itemLabel: effLabel, make:
 
 const VERS = S('vers', 'Étape suivante', (r) => etapeOpts(r));
 const STEP_TYPES = [['texte', 'Texte'], ['choix', 'Choix'], ['aleatoire', 'Branches au hasard'], ['scrutin', 'Scrutin (vote)'], ['attente', 'Attente'], ['fin', 'Fin']];
+const FX = [['', 'Aucun'], ['secousse', 'Secousse'], ['cri', 'Cri (grand, appuyé)'], ['murmure', 'Murmure (petit, pâle)'], ['fondu', 'Apparition lente']];
+const TAGS = [['b', 'gras'], ['i', 'italique'], ['shake', 'secoué'], ['big', 'grand'], ['small', 'petit'], ['glow', 'lueur']];
+const BULLE = [
+  S('effet', 'Effet de la bulle', FX),
+  N('intensite', 'Intensité de la secousse (1 à 3)', { min: 1, max: 3, show: o => o.effet === 'secousse' }),
+  B('didascalie', 'Didascalie (pas de cadre de personnage)')
+];
 const questSpeakers = r => [['', 'Narrateur'], ['joueur', 'Le joueur'], ['donneur', 'Donneur de la quête'], ...(r.distribution || []).filter(x => x.cle).map(x => [x.cle, `${x.cle}${x.personnage ? ' (' + lbl(persOpts(), x.personnage) + ')' : ''}`])];
 const QUI = S('qui', 'Qui parle', r => questSpeakers(r));
 const STEP = {
-  texte: () => [QUI, A('texte', 'Texte'), VERS, EFFETS('effets', 'Effets')],
-  choix: () => [QUI, A('texte', 'Texte'), L('choix', 'Choix (2 à 4)', () => [T('label', 'Libellé du choix', { chips: true }), VERS, EFFETS('effets', 'Effets du choix')], { itemLabel: c => c.label || '(choix)', make: () => ({ label: '' }), max: 4 })],
+  texte: () => [QUI, A('texte', 'Texte'), ...BULLE, VERS, EFFETS('effets', 'Effets')],
+  choix: () => [QUI, A('texte', 'Texte'), ...BULLE, L('choix', 'Choix (2 à 4)', () => [T('label', 'Libellé du choix', { chips: true }), VERS, EFFETS('effets', 'Effets du choix')], { itemLabel: c => c.label || '(choix)', make: () => ({ label: '' }), max: 4 })],
   aleatoire: () => [L('branches', 'Branches', () => [N('chance', 'Poids / chance (%)', { min: 0, max: 100 }), VERS], { itemLabel: b => `${b.chance ?? '?'}% → ${b.vers || 'fin'}`, make: () => ({}) })],
   scrutin: () => [
     A('mesure', 'Mesure proposée'),
@@ -97,7 +104,7 @@ const STEP = {
     EFFETS('effetsAdopte', 'Si adoptée'), EFFETS('effetsRejete', 'Si rejetée'), VERS
   ],
   attente: () => [N('jours', 'Attente (jours)', { min: 0 }), VERS],
-  fin: () => [S('issue', 'Issue', [['succes', 'succès'], ['echec', 'échec'], ['neutre', 'neutre']]), A('texte', 'Texte de fin'), EFFETS('effets', 'Effets')]
+  fin: () => [S('issue', 'Issue', [['succes', 'succès'], ['echec', 'échec'], ['neutre', 'neutre']]), A('texte', 'Texte de fin'), ...BULLE, EFFETS('effets', 'Effets')]
 };
 const stepFields = o => [S('type', 'Type d’écran', STEP_TYPES, { reset: true }), ...(STEP[o.type] || (() => []))()];
 
@@ -107,7 +114,7 @@ const dOpts = arr => [['', 'fin du dialogue'], ...(arr || []).map(n => [n.id, `$
 const DVERS = k => S('vers', 'Suite', (r, ctx) => dOpts(ctx[k]));
 const DNODE_TYPES = [['perso', 'Réplique du personnage'], ['joueur', 'Choix du joueur'], ['hasard', 'Réaction au hasard (ses choix)']];
 const DNODE = k => ({
-  perso: () => [S('qui', 'Qui parle', () => [['', 'Ce personnage'], ...persOpts().slice(1)]), A('texte', 'Réplique'), L('variantes', 'Variantes (une tirée au hasard)', () => [A('texte', 'Variante')], { itemLabel: v => (v.texte || '(vide)').slice(0, 30), make: () => ({ texte: '' }) }), EFFETS('effets', 'Effets'), DVERS(k)],
+  perso: () => [S('qui', 'Qui parle', () => [['', 'Ce personnage'], ...persOpts().slice(1)]), A('texte', 'Réplique'), ...BULLE, L('variantes', 'Variantes (une tirée au hasard)', () => [A('texte', 'Variante')], { itemLabel: v => (v.texte || '(vide)').slice(0, 30), make: () => ({ texte: '' }) }), EFFETS('effets', 'Effets'), DVERS(k)],
   joueur: () => [L('choix', 'Réponses du joueur (2 à 4)', () => [T('label', 'Réponse', { chips: true }), DVERS(k), EFFETS('effets', 'Effets')], { itemLabel: c => c.label || '(réponse)', make: () => ({ label: '' }), max: 4 })],
   hasard: () => [L('branches', 'Réactions possibles du personnage', () => [N('chance', 'Poids / chance (%)', { min: 0, max: 100 }), DVERS(k)], { itemLabel: b => `${b.chance ?? '?'}% → ${b.vers || 'fin'}`, make: () => ({}) })]
 });
@@ -320,6 +327,16 @@ function renderFields(fields, obj, root, rerender, ctx = {}) {
   }
   return f;
 }
+function styleBar(inp) {
+  return el('div', { className: 'chips' }, TAGS.map(([t, l]) => el('button', {
+    type: 'button', className: 'mini', textContent: `[${t}] ${l}`, onclick: () => {
+      const a = inp.selectionStart ?? inp.value.length, b = inp.selectionEnd ?? a, sel = inp.value.slice(a, b);
+      inp.value = inp.value.slice(0, a) + `[${t}]${sel}[/${t}]` + inp.value.slice(b);
+      inp.dispatchEvent(new Event('input')); inp.focus();
+      const c = a + t.length + 2 + sel.length; inp.setSelectionRange(c, c);
+    }
+  })));
+}
 function chips(inp) {
   const q = state.edit.kind === 'quetes';
   const list = q ? ['joueur', ...(state.edit.obj.distribution || []).map(x => x.cle).filter(Boolean)] : ['joueur', 'nom'];
@@ -351,7 +368,7 @@ function renderField(d, obj, root, rerender, ctx = {}) {
     case 'area': {
       const i = el('textarea', { value: obj[d.k] ?? '' });
       i.oninput = () => { obj[d.k] = i.value; change(); };
-      return el('div', {}, el('label', {}, d.label, hintOf(d, ctx), i), chips(i));
+      return el('div', {}, el('label', {}, d.label, hintOf(d, ctx), i), chips(i), styleBar(i));
     }
     case 'bool': {
       const i = el('input', { type: 'checkbox', checked: !!obj[d.k], disabled: ro() });
@@ -470,16 +487,33 @@ async function pidImg(pid) {
 }
 function closePlayer() { $('#player').hidden = true; document.body.classList.remove('playing'); }
 // cast : [{key, name, url}] ; panel dessine tous les portraits, le locuteur actif est en pleine lumière
-function panel(cast, activeKey, who, text, buttons, note) {
+function rich(text) {
+  const root = document.createDocumentFragment(), stack = [root], tags = [];
+  const re = /\[(\/?)(b|i|shake|big|small|glow)\]/g; let last = 0, m;
+  const add = t => t && stack[stack.length - 1].append(document.createTextNode(t));
+  while ((m = re.exec(text))) {
+    add(text.slice(last, m.index)); last = re.lastIndex;
+    if (!m[1]) { const sp = el('span', { className: 't-' + m[2] }); stack[stack.length - 1].append(sp); stack.push(sp); tags.push(m[2]); }
+    else if (tags[tags.length - 1] === m[2]) { stack.pop(); tags.pop(); }
+    else add(m[0]);
+  }
+  add(text.slice(last)); return root;
+}
+function panel(cast, activeKey, who, text, buttons, note, fmt = {}) {
   const P = $('#player');
   const nm = el('input', { className: 'pn', value: playerName(), oninput: e => localStorage.setItem('playerName', e.target.value) });
   P.replaceChildren(
-    el('div', { className: 'ph' }, ...cast.map(c => el('span', { className: 'cs' + (c.key === activeKey ? ' on' : '') }, portrait(c.url, 'sm'))), el('b', { textContent: who || '' }), el('button', { className: 'mini', textContent: '✕', onclick: closePlayer })),
-    el('p', { className: 'say', textContent: text || '…' }),
+    el('div', { className: 'ph' }, ...(fmt.didascalie ? [el('b')] : [...cast.map(c => el('span', { className: 'cs' + (c.key === activeKey ? ' on' : '') }, portrait(c.url, 'sm'))), el('b', { textContent: who || '' })]), el('button', { className: 'mini', textContent: '✕', onclick: closePlayer })),
+    say(text, fmt),
     ...(note ? [el('small', { className: 'mut', textContent: note })] : []),
     el('div', { className: 'btns' }, buttons),
     el('label', { className: 'pnl' }, 'Nom du joueur (test) ', nm));
   P.hidden = false; document.body.classList.add('playing');
+}
+function say(text, fmt) {
+  const p = el('p', { className: 'say' + (fmt.effet ? ' fx-' + fmt.effet : '') + (fmt.didascalie ? ' didasc' : '') });
+  p.style.setProperty('--amp', ({ 1: '2px', 2: '4px', 3: '8px' })[fmt.intensite] || '4px');
+  p.append(text ? rich(text) : document.createTextNode('…')); return p;
 }
 const pick = arr => { const t = arr.reduce((s, b) => s + (b.chance ?? 1), 0); let r = Math.random() * t; for (const b of arr) { r -= b.chance ?? 1; if (r <= 0) return b; } return arr[arr.length - 1]; };
 const effNote = e => (e || []).length ? 'Effets : ' + e.map(effLabel).join(', ') : '';
@@ -499,7 +533,7 @@ async function play(key) {
     if (n.type === 'joueur') return panel(cast, null, playerName(), 'Que réponds-tu ?', (n.choix || []).map(c => el('button', { className: 'btn', textContent: fill(c.label, vars()) || '…', onclick: () => go(byId(c.vers), depth + 1) })), '');
     const lines = [n.texte, ...(n.variantes || []).map(v => v.texte)].filter(x => x != null);
     const nx = byId(n.vers), k = n.qui || 'self', who = k === 'self' ? selfName : persName(k);
-    panel(cast, k, who, fill(lines[Math.floor(Math.random() * lines.length)], vars()), [el('button', { className: 'btn pri', textContent: nx ? 'Suivant ›' : 'Fin', onclick: () => go(nx, depth + 1) })], effNote(n.effets));
+    panel(cast, k, who, fill(lines[Math.floor(Math.random() * lines.length)], vars()), [el('button', { className: 'btn pri', textContent: nx ? 'Suivant ›' : 'Fin', onclick: () => go(nx, depth + 1) })], effNote(n.effets), n);
   };
   go(nodes[0], 0);
 }
@@ -523,7 +557,7 @@ async function playQuest() {
     const text = fill(n.texte, v), nx = byId(n.vers);
     const next = (label = 'Suivant ›') => [el('button', { className: 'btn pri', textContent: nx ? label : 'Fin', onclick: () => go(nx, depth + 1) })];
     switch (n.type) {
-      case 'choix': return panel(cast, pid, who, text, (n.choix || []).map(c => el('button', { className: 'btn', textContent: fill(c.label, v) || '…', onclick: () => go(byId(c.vers), depth + 1) })), (n.effets || []).length ? effNote(n.effets) : '');
+      case 'choix': return panel(cast, pid, who, text, (n.choix || []).map(c => el('button', { className: 'btn', textContent: fill(c.label, v) || '…', onclick: () => go(byId(c.vers), depth + 1) })), (n.effets || []).length ? effNote(n.effets) : '', n);
       case 'aleatoire': { const b = (n.branches || []).length ? pick(n.branches) : null; return go(b && byId(b.vers), depth + 1); }
       case 'attente': return panel(cast, null, '', `⏳ ${n.jours ?? '?'} jour(s) plus tard…`, next());
       case 'scrutin': {
@@ -537,8 +571,8 @@ async function playQuest() {
           el('button', { className: 'btn', textContent: 'Laisser libre cours', onclick: () => resolve(0) }),
           el('button', { className: 'btn', textContent: 'Influencer contre' + cost, onclick: () => resolve(-.25) })], `Dépend du penchant : ${lbl(QUARTIERS, n.parametre)} · ${ax}`);
       }
-      case 'fin': return panel(cast, pid, who, text, [el('button', { className: 'btn', textContent: '↺ Rejouer', onclick: start }), el('button', { className: 'btn', textContent: 'Fermer', onclick: closePlayer })], `Issue : ${lbl([['succes', 'succès'], ['echec', 'échec'], ['neutre', 'neutre']], n.issue)}. ${effNote(n.effets)} ${effNote(obj.recompenses) && n.issue === 'succes' ? 'Récompenses — ' + effNote(obj.recompenses) : ''}`);
-      default: return panel(cast, pid, who, text, next(), effNote(n.effets));
+      case 'fin': return panel(cast, pid, who, text, [el('button', { className: 'btn', textContent: '↺ Rejouer', onclick: start }), el('button', { className: 'btn', textContent: 'Fermer', onclick: closePlayer })], `Issue : ${lbl([['succes', 'succès'], ['echec', 'échec'], ['neutre', 'neutre']], n.issue)}. ${effNote(n.effets)} ${effNote(obj.recompenses) && n.issue === 'succes' ? 'Récompenses — ' + effNote(obj.recompenses) : ''}`, n);
+      default: return panel(cast, pid, who, text, next(), effNote(n.effets), n);
     }
   };
   const start = () => {
