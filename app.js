@@ -420,7 +420,7 @@ function renderField(d, obj, root, rerender, ctx = {}) {
     case 'select': {
       const opts = typeof d.opts === 'function' ? d.opts(root, ctx, obj) : d.opts;
       const s = el('select', { disabled: ro() });
-      if (!opts.some(o => String(o[0]) === String(obj[d.k] ?? ''))) s.append(el('option', { value: '', textContent: '—' }));
+      if (!opts.some(o => String(o[0]) === String(obj[d.k] ?? ''))) s.append(el('option', { value: obj[d.k] ?? '', textContent: obj[d.k] != null && obj[d.k] !== '' ? (d.num ? yLabel(obj[d.k]) : String(obj[d.k])) : '—', selected: true }));
       opts.forEach(([v, l]) => s.append(el('option', { value: v, textContent: l, selected: String(v) === String(obj[d.k] ?? '') })));
       if (obj[d.k] == null && !opts.some(o => o[0] === '')) s.value = opts[0] ? '' : '';
       s.onchange = () => {
