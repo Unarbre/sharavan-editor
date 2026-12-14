@@ -190,8 +190,14 @@ function backend() {
     async list(dir) { const r = await call(dir); return (r || []).filter(f => f.name.endsWith('.json')).map(f => ({ name: f.name, sha: f.sha })); },
     async get(path) { const r = await call(path); return r && { obj: JSON.parse(unb64(r.content)), sha: r.sha }; },
     async put(path, obj, sha, msg) {
-      const r = await call(path, { method: 'PUT', body: JSON.stringify({ message: msg, content: b64(JSON.stringify(obj, null, 2) + '\n'), sha, branch: br }) });
-      return r.content.sha;
+      const body = sha => JSON.stringify({ message: msg, content: b64(JSON.stringify(obj, null, 2) + '\n'), sha, branch: br });
+      try { return (await call(path, { method: 'PUT', body: body(sha) })).content.sha; } catch (e) {
+        // 409/422 = sha périmé (commits enchaînés trop vite, ou fichier modifié ailleurs) : on relit le sha courant et on retente une fois
+        if (!/GitHub (409|422)/.test(e.message)) throw e;
+        await new Promise(r => setTimeout(r, 600));
+        const cur = await call(path);
+        return (await call(path, { method: 'PUT', body: body(cur && cur.sha) })).content.sha;
+      }
     },
     async putBin(path, dataUrl, msg) {
       const prev = await call(path);
