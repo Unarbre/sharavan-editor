@@ -64,3 +64,4 @@ body.playing{padding-bottom:50vh}
 .say.fx-fondu .ch.on{animation:fade 1.4s}
 @keyframes shk2{0%,100%{left:0;top:0}25%{left:calc(var(--amp,3px)*-1);top:1px}50%{left:var(--amp,3px);top:-1px}75%{left:calc(var(--amp,3px)*-.5);top:1px}}
 @keyframes bnc{0%{top:-.45em}60%{top:.08em}100%{top:0}}
+details.sec{border-top:1px solid var(--line);margin-top:10px}details.sec>summary{padding:12px 0;font-weight:600;color:var(--acc);text-transform:uppercase;font-size:14px;letter-spacing:.05em;cursor:pointer}

@@ -9,6 +9,7 @@ const ARTS = [
   ['cinema', 'Cinéma'], ['arts-mediatiques', 'Arts médiatiques'], ['bande-dessinee', 'Bande dessinée'],
   ['jeux-video', 'Jeux vidéo']
 ];
+const MUSES = ['Calliope', 'Clio', 'Érato', 'Euterpe', 'Melpomène', 'Polymnie', 'Terpsichore', 'Thalie', 'Uranie'].map(m => [m.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), m]);
 const CIBLES = [...ARTS, ['voyage', 'Voyage']];
 const QUARTIERS = [['global', 'Sharavan entière'], ...ARTS];
 const AXES = [
@@ -17,7 +18,8 @@ const AXES = [
   ['traditions-progression', 'Protection des traditions', 'Progression et intégration'],
   ['sacre-rationnel', 'Sacré', 'Rationnel'], ['plaisir-effort', 'Plaisir', 'Effort'], ['vertical-horizontal', 'Vertical', 'Horizontal']
 ];
-const CIBLES_R = [...CIBLES, ['*inedit', 'Un art jamais abordé'], ['*moins', 'L’art le moins consommé'], ['*plus', 'L’art le plus consommé']];
+const CIBLES_R = [...CIBLES, ['*declencheur', 'L’art en cause dans le déclencheur'], ['*inedit', 'Un art jamais abordé'], ['*moins', 'L’art le moins consommé'], ['*plus', 'L’art le plus consommé']];
+const hasGenre = c => c === '*declencheur' || ARTS.some(a => a[0] === c);
 const isArt = c => ARTS.some(a => a[0] === c);
 const YEARS = [['', '—'], ...[-3000, -2000, -1500, -1000, -750, -500, -250, -100, 0,
   ...Array.from({ length: 15 }, (_, i) => 100 + i * 100), ...Array.from({ length: 6 }, (_, i) => 1550 + i * 50),
@@ -26,10 +28,10 @@ const YEARS = [['', '—'], ...[-3000, -2000, -1500, -1000, -750, -500, -250, -1
 const yLabel = y => (y == null || y === '' ? '?' : y < 0 ? `${-y} av. J.-C.` : String(y));
 const genreLabel = (art, id) => (state.genreLabels[state.lang] || {})[`${art}.${id}`] || (state.genreLabels[state.langs.source] || {})[`${art}.${id}`] || id;
 const genreOpts = art => isArt(art) && (state.genres[art] || []).length ? [['', '—'], ...state.genres[art].map(id => [id, genreLabel(art, id)])] : [['', '(aucun genre : onglet Genres)']];
-const GENRE_REGLES = [['', 'Tout genre'], ['fixe', 'Un genre précis'], ['inedit', 'Un genre jamais abordé'], ['plus', 'Parmi les genres les plus consommés'], ['moins', 'Parmi les genres les moins consommés'], ['hasard', 'Un genre au hasard']];
+const GENRE_REGLES = [['', 'Tout genre'], ['fixe', 'Un genre précis'], ['inedit', 'Un genre jamais abordé'], ['plus', 'Parmi les genres les plus consommés'], ['moins', 'Parmi les genres les moins consommés'], ['different', 'Un genre différent de celui en cause (déclencheur)'], ['hasard', 'Un genre au hasard']];
 const epoqueLabel = o => !o.epoqueOp ? '' : o.epoqueOp === 'entre' ? `entre ${yLabel(o.epoqueDe)} et ${yLabel(o.epoqueA)}` : `${o.epoqueOp === 'avant' ? 'avant' : 'après'} ${yLabel(o.epoqueDe)}`;
 const objectifLabel = o => {
-  const g = !isArt(o.cible) ? '' : { fixe: o.genre ? genreLabel(o.cible, o.genre) : 'genre ?', inedit: 'genre jamais abordé', plus: `un des ${o.top || 3} genres les plus consommés`, moins: `un des ${o.top || 3} genres les moins consommés`, hasard: 'genre au hasard' }[o.genreRegle] || '';
+  const g = !hasGenre(o.cible) ? '' : { fixe: o.genre ? genreLabel(o.cible, o.genre) : 'genre ?', inedit: 'genre jamais abordé', plus: `un des ${o.top || 3} genres les plus consommés`, moins: `un des ${o.top || 3} genres les moins consommés`, hasard: 'genre au hasard', different: 'genre autre que celui en cause' }[o.genreRegle] || '';
   return [lbl(CIBLES_R, o.cible), g, epoqueLabel(o)].filter(Boolean).join(' · ') + ` ×${o.nombre || 1}`;
 };
 const AXES_OPTS = AXES.map(a => [a[0], `${a[1]} ↔ ${a[2]}`]);
@@ -49,6 +51,8 @@ const PENCH = { t: 'axes', k: 'penchants', label: 'Penchants' };
 
 const persOpts = () => [['', '—'], ...Object.entries(state.data.personnages).map(([id, e]) => [id, e.obj.nom || id])];
 const tableauGiver = () => { const e = Object.entries(state.data.personnages).find(([, p]) => p.obj.tableau); return e && { id: e[0], obj: e[1].obj }; };
+const persOptsM = () => [['', '—'], ['muse', 'La muse du joueur'], ...persOpts().slice(1)];
+const museGiver = () => { const e = Object.entries(state.data.personnages).find(([, p]) => p.obj.muse); return e && { id: e[0], obj: e[1].obj }; };
 const queteOpts = () => [['', '—'], ...Object.entries(state.data.quetes).map(([id, e]) => [id, e.obj.titre || id])];
 const etapeOpts = root => [['', 'fin du scénario'], ...(root.etapes || []).map(e => [e.id, `${e.id} · ${e.type || ''}`])];
 const lbl = (opts, v) => (opts.find(o => o[0] === v) || [, v || '?'])[1];
@@ -57,7 +61,7 @@ const COND_TYPES = [
   ['aleatoire', 'Hasard'], ['quete_terminee', 'Quête terminée'], ['ressource_absente', 'Ressource absente'],
   ['ressource_seuil', 'Seuil de ressource'], ['affinite', 'Affinité avec un personnage'],
   ['personnage_present', 'Personnage présent / absent'], ['nb_oeuvres', "Nombre d'œuvres d'un art"],
-  ['position_axe', 'Position sur un axe'], ['genre_consomme', 'Œuvres consommées d’un genre'], ['genre_dominant', 'Genre le plus consommé d’un art'], ['genres_inedits', 'Il reste des genres jamais abordés'], ['jour_semaine', 'Jour de la semaine'], ['anciennete', 'Ancienneté de la Sharavan']
+  ['position_axe', 'Position sur un axe'], ['serie_meme_genre', 'Série d’œuvres du même genre'], ['genre_consomme', 'Œuvres consommées d’un genre'], ['genre_dominant', 'Genre le plus consommé d’un art'], ['genres_inedits', 'Il reste des genres jamais abordés'], ['jour_semaine', 'Jour de la semaine'], ['anciennete', 'Ancienneté de la Sharavan']
 ];
 const COND = {
   aleatoire: () => [N('chance', 'Chance (%)', { min: 0, max: 100 })],
@@ -68,6 +72,7 @@ const COND = {
   personnage_present: () => [S('personnage', 'Personnage', persOpts), B('present', 'Doit être présent')],
   nb_oeuvres: () => [S('art', 'Art', ARTS), N('min', 'Au moins', { min: 0 })],
   position_axe: () => [S('quartier', 'Où', QUARTIERS), S('axe', 'Axe', AXES_OPTS), S('op', 'Opérateur', OPS), N('valeur', 'Valeur (-3 à 3)')],
+  serie_meme_genre: () => [S('art', 'Art', [['', 'N’importe quel art'], ...ARTS]), N('nombre', 'Nombre d’œuvres d’affilée du même genre', { min: 2 })],
   genre_consomme: () => [S('art', 'Art', ARTS), S('genre', 'Genre', (r, c, o) => genreOpts(o.art)), S('op', 'Opérateur', OPS), N('nombre', 'Nombre d’œuvres', { min: 0 })],
   genre_dominant: () => [S('art', 'Art', ARTS), S('genre', 'Genre', (r, c, o) => genreOpts(o.art))],
   genres_inedits: () => [S('art', 'Art', ARTS)],
@@ -75,7 +80,19 @@ const COND = {
   anciennete: () => [N('jours', 'Depuis au moins (jours)', { min: 0 })]
 };
 const condFields = o => [S('type', 'Type', COND_TYPES, { reset: true }), ...(COND[o.type] || (() => []))()];
-const condLabel = o => lbl(COND_TYPES, o.type);
+const condLabel = o => {
+  const t = lbl(COND_TYPES, o.type), art = isArt(o.art) ? ` · ${lbl(ARTS, o.art)}` : '';
+  switch (o.type) {
+    case 'aleatoire': return `${t} ${o.chance ?? '?'}%`;
+    case 'serie_meme_genre': return `${o.nombre ?? '?'} œuvres d’affilée du même genre${art}`;
+    case 'quete_terminee': return `${t} : ${lbl(queteOpts(), o.quete)}`;
+    case 'genre_consomme': return `${t}${art} · ${o.genre ? genreLabel(o.art, o.genre) : '?'} ${o.op || ''} ${o.nombre ?? '?'}`;
+    case 'ressource_seuil': return `${lbl(RESSOURCES, o.ressource)} ${o.op || ''} ${o.valeur ?? '?'}`;
+    case 'ressource_absente': return `${lbl(RESSOURCES, o.ressource)} absent`;
+    case 'nb_oeuvres': return `${lbl(ARTS, o.art)} ≥ ${o.min ?? '?'} œuvres`;
+    default: return t + art;
+  }
+};
 const CONDITIONS = (k, label) => L(k, label, condFields, { itemLabel: condLabel, make: () => ({ type: 'aleatoire' }) });
 const MODE = k => S(k, 'Combinaison', [['tous', 'Toutes les conditions (ET)'], ['un', 'Au moins une (OU)']]);
 
@@ -148,6 +165,7 @@ const PERSONNAGE = [
   B('tableau', 'Donne les quêtes du tableau (ex. le panneau)'),
   B('maire', 'Maire du quartier'),
   B('porteVoix', 'Porte-voix'),
+  S('muse', 'Est la muse (patronne)', [['', '—'], ...MUSES]),
   A('description', 'Description'),
   { t: 'image', k: 'image', label: 'Image' },
   PENCH,
@@ -172,7 +190,7 @@ const PERSONNAGE = [
 ];
 const QUETE = [
   T('titre', 'Titre'),
-  S('donneur', 'Donnée par', persOpts),
+  S('donneur', 'Donnée par', persOptsM),
   { t: 'note', show: o => o.prise === 'tableau' && !o.donneur, text: () => { const t = tableauGiver(); return t ? `Sans donneur précisé, une quête du tableau est donnée par : ${t.obj.nom || t.id}.` : 'Aucun personnage n’est marqué « donne les quêtes du tableau ».'; } },
   S('repetition', 'Répétition', [['oneshot', 'Une seule fois (one-shot)'], ['repetitive', 'Répétitive']]),
   N('delaiJours', 'Délai avant retour (jours)', { min: 0, show: o => o.repetition === 'repetitive' }),
@@ -180,7 +198,7 @@ const QUETE = [
   N('difficulte', 'Difficulté (1 à 5)', { min: 1, max: 5 }),
   A('resume', 'Résumé'),
   H('Distribution'),
-  L('distribution', 'Personnages de la quête', () => [T('cle', 'Clé, utilisable dans les textes : {clé}', { raw: true }), S('personnage', 'Personnage', persOpts), T('role', 'Rôle (note)', { opt: true })],
+  L('distribution', 'Personnages de la quête', () => [T('cle', 'Clé, utilisable dans les textes : {clé}', { raw: true }), S('personnage', 'Personnage', persOptsM), T('role', 'Rôle (note)', { opt: true })],
     { itemLabel: o => `${o.cle || '?'} → ${lbl(persOpts(), o.personnage)}`, make: () => ({}) }),
   H('Déclencheurs'),
   MODE('declencheursMode'),
@@ -188,9 +206,9 @@ const QUETE = [
   H('Objectifs (consommation)'),
   L('objectifs', 'Objectifs', () => [
     S('cible', 'Art / voyage', CIBLES_R),
-    S('genreRegle', 'Choix du genre (au moment où la quête est prise)', GENRE_REGLES, { show: o => isArt(o.cible) }),
-    S('genre', 'Genre', (r, c, o) => genreOpts(o.cible), { show: o => isArt(o.cible) && o.genreRegle === 'fixe' }),
-    N('top', 'Parmi les N premiers genres', { min: 1, show: o => isArt(o.cible) && ['plus', 'moins'].includes(o.genreRegle) }),
+    S('genreRegle', 'Choix du genre (au moment où la quête est prise)', GENRE_REGLES, { show: o => hasGenre(o.cible) }),
+    S('genre', 'Genre', (r, c, o) => genreOpts(o.cible === '*declencheur' ? '' : o.cible), { show: o => hasGenre(o.cible) && o.genreRegle === 'fixe' }),
+    N('top', 'Parmi les N premiers genres', { min: 1, show: o => hasGenre(o.cible) && ['plus', 'moins'].includes(o.genreRegle) }),
     S('epoqueOp', 'Époque', [['', 'Toutes'], ['avant', 'Avant'], ['apres', 'Après'], ['entre', 'Entre']], { show: o => o.cible !== 'voyage' }),
     S('epoqueDe', 'Année', YEARS, { num: true, show: o => !!o.epoqueOp && o.cible !== 'voyage' }),
     S('epoqueA', '… et l’année', YEARS, { num: true, show: o => o.epoqueOp === 'entre' && o.cible !== 'voyage' }),
@@ -362,10 +380,21 @@ function draft() { if (state.edit) localStorage.setItem(dk(state.edit.kind, stat
 
 function renderFields(fields, obj, root, rerender, ctx = {}) {
   const f = el('div');
-  for (const d of fields) {
-    if (d.show && !d.show(obj)) continue;
-    f.append(renderField(d, obj, root, rerender, ctx));
-  }
+  let cur = f;
+  fields.forEach((d, idx) => {
+    if (d.show && !d.show(obj)) return;
+    if (d.t === 'head' && !ctx.path) {
+      // section repliable : ouverte d'office si elle contient déjà quelque chose
+      const key = 'sec:' + d.label, rest = [];
+      for (let j = idx + 1; j < fields.length && fields[j].t !== 'head'; j++) rest.push(fields[j]);
+      state.open = state.open || new Set(); state.secSeen = state.secSeen || new Set();
+      if (!state.secSeen.has(key)) { state.secSeen.add(key); if (rest.some(r => r.k && (Array.isArray(obj[r.k]) ? obj[r.k].length : obj[r.k] && r.t !== 'axes'))) state.open.add(key); }
+      const det = el('details', { className: 'sec', open: state.open.has(key) }, el('summary', { textContent: d.label }));
+      det.ontoggle = () => (det.open ? state.open.add(key) : state.open.delete(key));
+      f.append(det); cur = det; return;
+    }
+    cur.append(renderField(d, obj, root, rerender, ctx));
+  });
   return f;
 }
 function styleBar(inp) {
@@ -380,7 +409,7 @@ function styleBar(inp) {
 }
 function chips(inp) {
   const q = state.edit.kind === 'quetes';
-  const list = q ? ['joueur', ...(state.edit.obj.distribution || []).map(x => x.cle).filter(Boolean)] : ['joueur', 'nom'];
+  const list = q ? ['joueur', 'genre', 'muse', ...(state.edit.obj.distribution || []).map(x => x.cle).filter(Boolean)] : ['joueur', 'nom'];
   return el('div', { className: 'chips' }, list.map(k => el('button', {
     type: 'button', className: 'mini', textContent: `{${k}}`, onclick: () => {
       const p = inp.selectionStart ?? inp.value.length;
@@ -600,9 +629,10 @@ async function playQuest() {
   if (!steps.length) return toast('Cette quête n’a aucun écran.', true);
   const roles = { donneur: obj.donneur || (obj.prise === 'tableau' && tableauGiver() ? tableauGiver().id : '') };
   (obj.distribution || []).forEach(x => { if (x.cle) roles[x.cle] = x.personnage || ''; });
+  for (const k of Object.keys(roles)) if (roles[k] === 'muse') roles[k] = museGiver() ? museGiver().id : '';
   const pids = [...new Set(Object.values(roles).filter(Boolean))];
   const cast = await Promise.all(pids.map(async p => ({ key: p, name: persName(p), url: await pidImg(p) })));
-  const vars = () => { const v = { joueur: playerName() }; for (const [k, p] of Object.entries(roles)) v[k] = p ? persName(p) : k; return v; };
+  const vars = () => { const v = { joueur: playerName(), genre: '‹genre›', muse: museGiver() ? museGiver().obj.nom : 'la muse' }; for (const [k, p] of Object.entries(roles)) v[k] = p ? persName(p) : k; return v; };
   const byId = id => steps.find(x => x.id === id);
   const diff = obj.difficulte || 1;
   const comps = (obj.complications || []).filter(c => diff >= (c.difficulteMin || 1) && Math.random() * 100 < (c.chance ?? 0));
@@ -687,13 +717,22 @@ async function open(kind, id) {
   let obj = e ? tmerge(K.fields, JSON.parse(JSON.stringify(e.struct)), e.texts[lang] || {}, '') : {};
   const d = localStorage.getItem(dk(kind, id, lang));
   if (d && confirm('Un brouillon non enregistré existe. Le reprendre ?')) obj = JSON.parse(d);
-  state.edit = { kind, id, obj, lang, hints: lang !== src() && e ? e.texts[src()] : null }; state.open = new Set(); render(); scrollTo(0, 0);
+  state.edit = { kind, id, obj, lang, hints: lang !== src() && e ? e.texts[src()] : null }; state.open = new Set(); state.secSeen = new Set(); render(); scrollTo(0, 0);
 }
 function renderEdit() {
   const { kind, id, obj } = state.edit, K = KINDS[kind], m = $('#main'), bar = $('#bar');
   const form = el('div');
   const paint = () => { const y = scrollY; form.replaceChildren(renderFields(K.fields, obj, obj, paint)); scrollTo(0, y); };
   m.append(el('h2', { textContent: (id ? `${K.one} · ${id}` : `Nouveau ${K.one}`) + ` · ${state.edit.lang.toUpperCase()}` + (ro() ? ' (traduction)' : '') }));
+  if (kind === 'quetes' && !id && !ro()) {
+    const TPL = {
+      habitude: () => ({ prise: 'automatique', repetition: 'repetitive', donneur: 'muse', declencheurs: [{ type: 'serie_meme_genre', nombre: 10 }], objectifs: [{ cible: '*declencheur', genreRegle: 'different', nombre: 3 }], etapes: [{ id: 'e1', type: 'texte', qui: 'donneur', texte: '', effets: [] }] }),
+      tableau: () => ({ prise: 'tableau', repetition: 'oneshot', etapes: [{ id: 'e1', type: 'texte', qui: 'donneur', texte: '', effets: [] }] })
+    };
+    const ts = el('select', { onchange: () => { if (ts.value) { const t = TPL[ts.value](); const keep = obj.titre; for (const k of Object.keys(obj)) delete obj[k]; Object.assign(obj, t); if (keep) obj.titre = keep; state.open = new Set(); state.secSeen = new Set(); draft(); paint(); } } },
+      [['', 'Quête vide'], ['habitude', 'Réaction aux habitudes du joueur (donnée par la muse)'], ['tableau', 'Quête du tableau (one-shot)']].map(([v, l]) => el('option', { value: v, textContent: l })));
+    m.append(el('label', {}, 'Partir d’un modèle (structure seulement, sans texte)', ts));
+  }
   m.append(form);
   paint();
   const stat = id ? kind === 'personnages' ? usedBy(id) : '' : '';
