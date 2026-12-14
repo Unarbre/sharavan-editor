@@ -133,16 +133,24 @@ const PERSONNAGE = [
   A('description', 'Description'),
   { t: 'image', k: 'image', label: 'Image' },
   PENCH,
-  H('Apparition'),
-  MODE('apparitionMode'),
-  CONDITIONS('apparition', 'Conditions d’apparition'),
-  DIALOGUE('dialogueArrivee', 'Dialogue d’arrivée'),
-  { t: 'play', which: 'dialogueArrivee', label: '▶ Jouer l’arrivée' },
-  H('Départ'),
-  MODE('departMode'),
-  CONDITIONS('depart', 'Conditions de départ'),
-  DIALOGUE('dialogueDepart', 'Dialogue de départ'),
-  { t: 'play', which: 'dialogueDepart', label: '▶ Jouer le départ' }
+  ...[
+    H('Apparition'),
+    MODE('apparitionMode'),
+    CONDITIONS('apparition', 'Conditions d’apparition'),
+    DIALOGUE('dialogueArrivee', 'Dialogue d’arrivée'),
+    { t: 'play', which: 'dialogueArrivee', label: '▶ Jouer l’arrivée' },
+    H('Départ'),
+    MODE('departMode'),
+    CONDITIONS('depart', 'Conditions de départ'),
+    DIALOGUE('dialogueDepart', 'Dialogue de départ'),
+    { t: 'play', which: 'dialogueDepart', label: '▶ Jouer le départ' }
+  ].map(f => ({ ...f, show: o => o.quartier !== 'terres-libres' })),
+  // Terres libres : on les rencontre, ils n'arrivent ni ne partent
+  ...[
+    H('Rencontre (terres libres)'),
+    DIALOGUE('dialogueRencontre', 'Dialogue de rencontre'),
+    { t: 'play', which: 'dialogueRencontre', label: '▶ Jouer la rencontre' }
+  ].map(f => ({ ...f, show: o => o.quartier === 'terres-libres' }))
 ];
 const QUETE = [
   T('titre', 'Titre'),
